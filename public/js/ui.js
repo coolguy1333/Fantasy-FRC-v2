@@ -1,6 +1,7 @@
 import { LOCK_WINDOW_MS } from "./constants.js";
-import { isDoubleElimEvent, setNumberOf } from "./scoring.js";
+import { isDoubleElimEvent, isPlayed, previousMatchMap, setNumberOf } from "./scoring.js";
 import { store } from "./store.js";
+import { runtime } from "./runtime.js";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -198,13 +199,28 @@ export function lockOverride(match) {
   return store.state.adminByEvent?.[eventKey]?.locks?.[match.key];
 }
 
+// The match before this one at the event on screen (worked out once per match list).
+const previousCache = new WeakMap();
+function previousOf(match) {
+  const matches = runtime.event.matches;
+  if (!Array.isArray(matches)) return null;
+  if (!previousCache.has(matches)) previousCache.set(matches, previousMatchMap(matches));
+  return previousCache.get(matches).get(match.key) || null;
+}
+
+// Same rule as the server (server/state/locks.js isClosed): locked once it has
+// started (TBA's actual_time) or is within the lock window of its start time; with
+// no time at all, once the match before it has a result. An admin can force an
+// unstarted match open or locked.
 export function isLocked(match, now = Date.now()) {
   const override = lockOverride(match);
   if (override === "locked") return true;
+  if (match.actual_time) return true;
   if (override === "open") return false;
   const start = matchStartMs(match);
-  if (!start) return false;
-  return now >= start - LOCK_WINDOW_MS;
+  if (start) return now >= start - LOCK_WINDOW_MS;
+  const previous = previousOf(match);
+  return Boolean(previous && isPlayed(previous));
 }
 
 export function msUntilLock(match, now = Date.now()) {
