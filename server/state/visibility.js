@@ -7,7 +7,7 @@
 // carries a "lock stamp" naming the set of visible picks; a poll sends back the
 // stamp it has, and the server adds the picks that became visible since.
 const crypto = require("crypto");
-const { isClosed, previousMatchMap, findGameMatch, MATCH_KEY_RE, BRACKET_KEY_RE } = require("./locks");
+const { isClosed, previousMatchMap, findGameMatch, gamesNotNeeded, MATCH_KEY_RE, BRACKET_KEY_RE } = require("./locks");
 
 const PICK_DOMAINS = ["predictionsByProfile", "bracketPicksByProfile", "bracketScoreByProfile"];
 const RECOMPUTE_MS = 5 * 1000;
@@ -63,8 +63,13 @@ function createVisibility({ getMatches }) {
         const byKey = new Map(matches.map((m) => [m.key, m]));
         const previous = previousMatchMap(matches);
         const overrides = state.adminByEvent?.[eventKey]?.locks || {};
+        const notNeeded = gamesNotNeeded(matches);
         for (const key of keys) {
           const game = BRACKET_KEY_RE.exec(key)?.[2];
+          if (game && notNeeded.has(game)) {
+            closed.add(key); // a game that won't be played is as good as locked
+            continue;
+          }
           const match = game ? findGameMatch(matches, game) : byKey.get(key);
           if (match && isClosed(match, now, overrides[match.key], previous.get(match.key))) closed.add(key);
         }

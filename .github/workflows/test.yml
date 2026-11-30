@@ -42,10 +42,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t fantasyfrc .
-      # No PORT given: the image must listen on the port it EXPOSEs.
-      - name: Container starts and answers its health check
+      # Run it the way WebManager does (webmanager/apps.py, docs/APP_HOSTING.md):
+      # read-only filesystem except /data and a small /tmp, no PORT given (the image
+      # must listen on the port it EXPOSEs), and stopped with a 10 second limit.
+      - name: Container runs read-only, answers its health check and stops cleanly
         run: |
-          docker run -d --name ffrc -p 8080:8080 -e DATA_DIR=/data fantasyfrc
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/api/health && exit 0; sleep 1; done
+          docker run -d --name ffrc --read-only --tmpfs /tmp:size=64m -v ffrc-data:/data -p 8080:8080 -e DATA_DIR=/data -e TRUST_PROXY=true fantasyfrc
+          ok=""
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/api/health && ok=1 && break; sleep 1; done
+          [ -n "$ok" ] || { docker logs ffrc; exit 1; }
+          sleep 2
+          docker exec ffrc sh -c 'ls /data/backups/fantasyfrc-*.db' || { docker logs ffrc; exit 1; }
+          docker stop -t 10 ffrc
+          code=$(docker inspect -f '{{.State.ExitCode}}' ffrc)
           docker logs ffrc
-          exit 1
+          [ "$code" = "0" ] || { echo "exited with $code instead of stopping cleanly"; exit 1; }

@@ -1,7 +1,7 @@
 import { store } from "../store.js";
 import { el, formatMatchTime, isLocked, matchStartMs, teamNumbers, fill } from "../ui.js";
 import { BRACKET_GAMES, BRACKET_POINTS_BY_GAME } from "../constants.js";
-import { bracketEntriesForEvent, bracketKey, crowdPicks, findGameMatch, isPlayed, matchWinner, scoreBracket } from "../scoring.js";
+import { bracketEntriesForEvent, bracketKey, crowdPicks, findGameMatch, gamesNotNeeded, isPlayed, matchWinner, scoreBracket } from "../scoring.js";
 import { allianceButton, chip, clearPickButton, crowdLine, resultLine, scoreGuessField } from "./cards.js";
 
 function setPick(eventKey, gameId, color) {
@@ -28,8 +28,18 @@ function clearGame(eventKey, gameId) {
   });
 }
 
+// Final 3 once the finals are already decided: shown, but nothing to pick or win.
+function notNeededCard(game) {
+  return el("div", { class: "bracket-card state-not-needed" }, [
+    el("div", { class: "bracket-card-head" }, [el("span", { class: "bracket-game-label" }, game.label)]),
+    el("div", { class: "bracket-status" }, chip("Not needed", "muted")),
+    el("p", { class: "muted small" }, "The same alliance won Final 1 and Final 2, so this game isn't played. No picks, no points.")
+  ]);
+}
+
 function gameCard(game, ctx) {
-  const { eventKey, matches, picks, scores, graded } = ctx;
+  const { eventKey, matches, picks, scores, graded, notNeeded } = ctx;
+  if (notNeeded.has(game.id)) return notNeededCard(game);
   const match = findGameMatch(matches, game.id);
   const red = teamNumbers(match?.alliances?.red);
   const blue = teamNumbers(match?.alliances?.blue);
@@ -98,7 +108,7 @@ export function renderBracket(container, { eventKey, matches }) {
   const picks = bracketEntriesForEvent(store.state.bracketPicksByProfile[me], eventKey);
   const scores = bracketEntriesForEvent(store.state.bracketScoreByProfile[me], eventKey);
   const graded = scoreBracket(matches, picks, scores);
-  const ctx = { eventKey, matches, picks, scores, graded };
+  const ctx = { eventKey, matches, picks, scores, graded, notNeeded: gamesNotNeeded(matches) };
 
   fill(container, 
     el("p", { class: "muted bracket-intro" }, "Pick each playoff game's winner once its alliances are set. Picks lock 10 minutes before a game starts, and later rounds are worth more points.")

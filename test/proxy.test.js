@@ -35,3 +35,27 @@ test("CF-Connecting-IP is ignored unless TRUST_CLOUDFLARE=true", async () => {
   assert.ok(!limited(await statuses({ TRUST_CLOUDFLARE: "true" }, cf)), "each visitor gets their own bucket");
   assert.ok(limited(await statuses({ TRUST_CLOUDFLARE: "true" }, () => ({ "CF-Connecting-IP": "203.0.113.7" }))), "one visitor is still limited");
 });
+
+// WebManager (github.com/coolguy1333/WebManager, webmanager/nginx.py) runs every
+// app behind a Cloudflare tunnel and its own nginx, which sets
+// "X-Forwarded-For $http_x_forwarded_for" - it passes the header on without adding
+// itself - and sets TRUST_PROXY=true. Cloudflare appends each visitor's own IP to
+// whatever X-Forwarded-For they sent. So the app sees "<anything the visitor sent>,
+// <visitor's IP>" and, trusting one hop, uses the last entry: the visitor's IP.
+test("behind WebManager and a Cloudflare tunnel, each visitor is rate limited on their own", async () => {
+  const webManager = { TRUST_PROXY: "true" }; // what WebManager sets; TRUST_PROXY_HOPS and TRUST_CLOUDFLARE left at their defaults
+  assert.ok(!limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `198.51.100.${i}` }))), "different visitors don't share a limit");
+  assert.ok(limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `10.9.9.${i}, 198.51.100.7` }))), "a visitor can't dodge it by sending their own X-Forwarded-For");
+});
+
+test("IPv6 visitors are limited per /64, so rotating addresses doesn't help", async () => {
+  const { rateLimitKey } = require("../server/ip");
+  assert.equal(rateLimitKey("2001:db8:abcd:12:1::5"), "2001:db8:abcd:12::/64");
+  assert.equal(rateLimitKey("2001:0db8:abcd:0012:ffff:1:2:3"), "2001:db8:abcd:12::/64");
+  assert.equal(rateLimitKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(rateLimitKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(rateLimitKey("203.0.113.9"), "203.0.113.9");
+  const webManager = { TRUST_PROXY: "true" };
+  assert.ok(limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:abcd:12::${(i + 1).toString(16)}` }))), "same /64: one visitor");
+  assert.ok(!limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:abcd:${(i + 1).toString(16)}::1` }))), "different /64s: different visitors");
+});
