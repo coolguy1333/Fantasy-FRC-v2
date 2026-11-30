@@ -74,6 +74,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.waitForSelector("#themeSelect");
   check("theme is remembered", (await page.evaluate(() => document.documentElement.dataset.theme)) === "light" && (await page.locator("#themeSelect").inputValue()) === "light");
 
+  // ---- finals decided in two: Final 3 isn't needed
+  await page.click('[data-tab="matchesTab"]');
+  await page.selectOption("#eventRange", "all");
+  await page.selectOption("#eventRegionSelect", "2099finals");
+  await page.waitForSelector(".bracket-card");
+  const final3 = page.locator(".bracket-card", { has: page.locator(".bracket-game-label", { hasText: /^Final 3$/ }) });
+  check("Final 3 shows 'Not needed' once the finals are decided", (await final3.innerText()).includes("Not needed") && (await final3.locator(".alliance-btn").count()) === 0, await final3.innerText());
+  check("Final 3 offers no points when it's not needed", !(await final3.innerText()).includes("pts"));
+
   // ---- a deploy while the page is open
   const old = await rig.newPage();
   await old.route("**/api/runtime-config", async (route) => {

@@ -29,6 +29,28 @@ test("browser and server agree on which match comes before which", async () => {
   assert.deepEqual(names(client.previousMatchMap(matches)), expected, "browser order");
 });
 
+test("Final 3 is not needed - and worth nothing - once one alliance wins Finals 1 and 2", async () => {
+  const client = await loadClient();
+  const { gamesNotNeeded } = require("../server/state/locks");
+  const A = ["frc1", "frc2", "frc3"];
+  const B = ["frc4", "frc5", "frc6"];
+  const fin = (m, red, blue, r, b) => ({ key: `2099x_f1m${m}`, comp_level: "f", set_number: 1, match_number: m, alliances: { red: { score: r, team_keys: red }, blue: { score: b, team_keys: blue } } });
+  const sweep = [fin(1, A, B, 90, 80), fin(2, B, A, 70, 95), fin(3, A, B, 100, 60)]; // A won 1 and 2 (as red, then blue)
+  const split = [fin(1, A, B, 90, 80), fin(2, A, B, 70, 95), fin(3, A, B, -1, -1)];
+  const noTeams = [fin(1, [], [], 90, 80), fin(2, [], [], 91, 80)];
+  for (const [name, impl] of [["server", gamesNotNeeded], ["browser", client.gamesNotNeeded]]) {
+    assert.deepEqual([...impl(sweep)], ["f3"], name);
+    assert.deepEqual([...impl(split)], [], name);
+    assert.deepEqual([...impl(noTeams)], ["f3"], `${name}: colour when TBA lists no teams`);
+    assert.deepEqual([...impl([fin(1, A, B, 90, 80)])], [], `${name}: Final 2 not played yet`);
+  }
+  // Even if TBA ever recorded a result for it, a not-needed Final 3 scores nothing and isn't graded.
+  const graded = client.scoreBracket(sweep, { f1: "red", f2: "blue", f3: "red" }, { f3: 100 });
+  assert.equal(graded.byGame.f3, undefined);
+  assert.equal(graded.gradedGames, 2);
+  assert.equal(graded.points, 6 + 7);
+});
+
 test("every bracket game maps to its own id, from real TBA data", async () => {
   const client = await loadClient();
   const expected = ["u1", "u2", "u3", "u4", "l1", "l2", "u5", "u6", "l3", "l4", "u7", "l5", "l6"];

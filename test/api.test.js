@@ -144,6 +144,14 @@ test("matches lock once TBA says they started, and untimed ones once the one bef
   assert.equal(started.json.error, "prediction_locked");
 });
 
+test("Final 3 can't be picked once one alliance has won Finals 1 and 2", async () => {
+  const pick = (key) => save(alice, (p) => { p.bracketPicksByProfile.alice = { ...(p.bracketPicksByProfile.alice || {}), [key]: "red" }; });
+  const decided = await pick("2099finals:f3");
+  assert.equal(decided.status, 403, "the same alliance won Final 1 and Final 2 (on different colours)");
+  assert.equal(decided.json.error, "prediction_locked");
+  assert.equal((await pick("2099finals2:f3")).status, 200, "1-1 in the finals: Final 3 is on");
+});
+
 test("bracket picks are per event and lock with their match", async () => {
   const pick = (key) => save(alice, (p) => { p.bracketPicksByProfile.alice = { ...(p.bracketPicksByProfile.alice || {}), [key]: "red" }; });
   assert.equal((await pick("2099test:u1")).status, 200); // bracket not in TBA yet: allowed

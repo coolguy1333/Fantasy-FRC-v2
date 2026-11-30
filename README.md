@@ -101,6 +101,9 @@ deploy and cheap to maintain in a homelab:
 | f2 | 7 |
 | f3 | 8 |
 
+Finals are best of three: once the same alliance has won Final 1 and Final 2,
+Final 3 shows as "Not needed" - it can't be picked and is worth nothing.
+
 Predictions and bracket picks lock 10 minutes before the match starts, or as soon
 as The Blue Alliance says it has started; a match with no scheduled time locks once
 the match before it has a result. Other players' picks stay hidden until a match
@@ -248,6 +251,25 @@ public/
                    auth, help, admin (+ admin-players, admin-teams, admin-picks, admin-common)
 ```
 
+## Client IPs and rate limits
+
+Rate limits count requests per visitor IP (IPv6 per /64 network, since one visitor
+can use any address in theirs). The app has to work out that IP from proxy headers:
+
+- **On WebManager behind a Cloudflare tunnel, change nothing.** WebManager sets
+  `TRUST_PROXY=true`. Its nginx passes `X-Forwarded-For` on unchanged (it doesn't add
+  itself), and Cloudflare appends each visitor's own IP as the last entry. With the
+  default `TRUST_PROXY_HOPS=1` the app uses that last entry, so every visitor has their
+  own limit, and a visitor can't fake it: anything they send goes before it.
+  `TRUST_CLOUDFLARE=true` would give the same answer from `CF-Connecting-IP` and is
+  also safe there, because only the tunnel can reach the app - but it isn't needed.
+- **Behind your own nginx** (`deploy/nginx.conf.example`): set `TRUST_PROXY=true`.
+  Add one to `TRUST_PROXY_HOPS` for each extra proxy that appends to `X-Forwarded-For`.
+- **Behind Cloudflare without WebManager**: `TRUST_CLOUDFLARE=true` works, but only if
+  the app can't be reached any other way - otherwise anyone could send
+  `CF-Connecting-IP` and pick their own limit.
+- **Reachable directly** (no proxy): leave all three off.
+
 ## Environment variables
 
 | Variable | Required | Default | Description |
@@ -261,7 +283,7 @@ public/
 | `FF_DATA_DIR` | No | `./data` | Directory holding `fantasyfrc.db` (self-hosted deploys) |
 | `DATA_DIR` | No | - | Same as `FF_DATA_DIR`, takes priority if both are set (used by Docker/WebManager deploys) |
 | `REQUIRE_HTTPS` | No | `false` | Reject non-HTTPS requests (except loopback) |
-| `TRUST_PROXY` | No | `false` | Only set `true` if a reverse proxy sits in front and sets `X-Forwarded-*` itself - otherwise those headers are client-controlled and this must stay `false` |
+| `TRUST_PROXY` | No | `false` | Only set `true` if a reverse proxy sits in front and sets `X-Forwarded-*` itself - otherwise those headers are client-controlled and this must stay `false`. WebManager sets this to `true` itself, so it isn't one of the app's WebManager settings |
 | `TRUST_PROXY_HOPS` | No | `1` | With `TRUST_PROXY`, how many reverse proxies are in front (only the last this many `X-Forwarded-For` hops are trusted) |
 | `TRUST_CLOUDFLARE` | No | `false` | Rate limit by Cloudflare's `CF-Connecting-IP` (each visitor's real IP). Only if every request comes through Cloudflare (proxy or tunnel) - otherwise anyone could send that header |
 | `SESSION_TTL_DAYS` | No | `30` | How long a sign-in lasts (renewed while in use) |
