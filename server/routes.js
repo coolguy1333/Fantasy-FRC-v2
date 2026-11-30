@@ -1,10 +1,14 @@
+const crypto = require("crypto");
 const express = require("express");
 const config = require("./config");
 const { db, readState, peekState, writeState, changesSince } = require("./db");
 const { normalizeState, validateState, MAX_NAME, MAX_CONTACT, MAX_MESSAGE, MAX_FEEDBACK } = require("./state/schema");
 const { checkAuthorization, isGlobalAdmin } = require("./state/authorize");
 const { redactForNonAdmin, redactPatchForNonAdmin, restoreAdminOnlyDomains } = require("./state/redact");
-const { applyPatch, diffState } = require("./state/patch");
+const { applyPatch, diffState, withoutDeep } = require("./state/patch");
+const { cleanChanges, checkStateSize } = require("./state/shape");
+const { createVisibility, redactPicks, redactPickPatch, restoreHiddenPicks } = require("./state/visibility");
+const { applyTeamRules, generateCode, teamsCreatedBy, MAX_TEAMS_PER_USER } = require("./teams");
 const { checkPredictionLocks } = require("./state/locks");
 const { verifyGoogleIdToken, requireAuth } = require("./auth");
 const { createSession, lookupSession, deleteSession, readSessionId, setSessionCookie, clearSessionCookie, listAccounts, deleteSessionsFor } = require("./sessions");
@@ -19,7 +23,11 @@ const auth = requireAuth();
 // caller can never make us buffer a large payload. The state document holds
 // everyone's predictions, so it legitimately grows with the number of players.
 const smallJson = express.json({ limit: "16kb" });
-const stateJson = express.json({ limit: "8mb" });
+// A player's write is a few picks; only a site admin restoring a backup sends
+// the whole document. So players get a small body limit, admins a large one.
+const adminStateJson = express.json({ limit: "8mb" });
+const playerStateJson = express.json({ limit: "256kb" });
+const stateJson = (req, res, next) => (isGlobalAdmin(peekState().state, req.authUser) ? adminStateJson : playerStateJson)(req, res, next);
 const MAX_FEEDBACK_PER_USER = 50;
 
 router.use((_req, res, next) => {
@@ -90,20 +98,40 @@ router.get("/health", limiters.read, (_req, res) => {
   }
 });
 
+const getMatches = (eventKey) => fetchTba(`/event/${eventKey}/matches`);
+const visibility = createVisibility({ getMatches });
+
 // Polls send the version they have: { unchanged } when it's still current. With
 // delta=1 the answer is just what changed since then ({ patch }), unless that
 // version is too old or the caller's role changed - then the whole document.
-router.get("/state", limiters.read, auth, (req, res) => {
-  const { state, updatedAt } = peekState();
-  const since = req.query.since === undefined ? null : Number(req.query.since);
-  if (since === updatedAt) return res.json({ unchanged: true, updatedAt });
-  const admin = isGlobalAdmin(state, req.authUser);
-  const sameRole = req.query.admin === undefined || (req.query.admin === "1") === admin;
-  if (since !== null && req.query.delta === "1" && sameRole) {
-    const patch = changesSince(since);
-    if (patch) return res.json({ patch: admin ? patch : redactPatchForNonAdmin(patch, state, req.authUser), since, updatedAt, isGlobalAdmin: admin });
+// Other players' picks on matches that haven't locked are left out (see
+// state/visibility.js); `locks` is the caller's lock stamp, so picks that became
+// visible since are sent too. v=2 = the client understands nested ("deep") changes.
+router.get("/state", limiters.read, auth, async (req, res, next) => {
+  try {
+    const { state, updatedAt } = peekState();
+    const since = req.query.since === undefined ? null : Number(req.query.since);
+    const admin = isGlobalAdmin(state, req.authUser);
+    const view = admin ? null : await visibility.view(state, updatedAt);
+    const stampKnown = typeof req.query.locks === "string";
+    if (since === updatedAt && (admin || !stampKnown || req.query.locks === view.stamp)) return res.json({ unchanged: true, updatedAt, lockStamp: view?.stamp });
+    const sameRole = req.query.admin === undefined || (req.query.admin === "1") === admin;
+    const deepOk = req.query.v === "2";
+    if (since !== null && req.query.delta === "1" && sameRole) {
+      let patch = changesSince(since);
+      const previouslyClosed = !admin && stampKnown ? visibility.visibleAt(req.query.locks) : null;
+      if (patch && !admin && stampKnown && !previouslyClosed) patch = null; // stamp we no longer know: start over
+      if (patch) {
+        if (!admin) patch = redactPickPatch(redactPatchForNonAdmin(patch, state, req.authUser), state, req.authUser.sub, view.closed, previouslyClosed);
+        if (!deepOk) patch = withoutDeep(patch, admin ? state : redactPicks(state, req.authUser.sub, view.closed));
+        return res.json({ patch, since, updatedAt, isGlobalAdmin: admin, lockStamp: view?.stamp });
+      }
+    }
+    const payload = admin ? state : redactPicks(redactForNonAdmin(state, req.authUser), req.authUser.sub, view.closed);
+    res.json({ payload, updatedAt, isGlobalAdmin: admin, lockStamp: view?.stamp });
+  } catch (err) {
+    next(err);
   }
-  res.json({ payload: admin ? state : redactForNonAdmin(state, req.authUser), updatedAt, isGlobalAdmin: admin });
 });
 
 // Every write carries the updatedAt it was based on. If someone else saved in
@@ -119,25 +147,33 @@ async function commitWrite(req, res, buildIncoming) {
   if (baseUpdatedAt !== current.updatedAt) return res.status(409).json({ error: "stale_state", updatedAt: current.updatedAt });
 
   const admin = isGlobalAdmin(current.state, req.authUser);
-  let incoming;
+  let normalized;
   try {
-    incoming = normalizeState(buildIncoming(current.state));
+    const incoming = normalizeState(buildIncoming(current.state));
+    const restored = admin ? incoming : restoreHiddenPicks(current.state, restoreAdminOnlyDomains(current.state, incoming, req.authUser), req.authUser.sub);
+    normalized = cleanChanges(current.state, restored);
   } catch (err) {
     if (err.status === 400) return res.status(400).json({ error: err.message, detail: err.detail });
     throw err;
   }
-  const normalized = admin ? incoming : restoreAdminOnlyDomains(current.state, incoming, req.authUser);
+  const teams = applyTeamRules(current.state, normalized, req.authUser, { admin });
+  if (!teams.ok) return res.status(403).json({ error: teams.error });
+  normalized = teams.state;
   const validation = validateState(normalized);
-  if (!validation.ok) return res.status(400).json({ error: "invalid_payload", detail: validation.error });
+  // A code clash is reported generically: an error must never confirm that a code exists.
+  if (!validation.ok) return res.status(400).json(validation.error === "duplicate_team_code" ? { error: "invalid_payload" } : { error: "invalid_payload", detail: validation.error });
   const authz = checkAuthorization(current.state, normalized, req.authUser);
   if (!authz.ok) return res.status(403).json({ error: "forbidden_state_change", detail: authz.error });
   // Nothing actually changed: no new version, so nobody else has to catch up.
   if (!Object.keys(diffState(current.state, normalized)).length) return res.json({ ok: true, updatedAt: current.updatedAt });
+  try {
+    checkStateSize(current.state, normalized);
+  } catch (err) {
+    return res.status(413).json({ error: "state_too_large" });
+  }
 
   if (!admin) {
-    const locks = await checkPredictionLocks(current.state, normalized, req.authUser, {
-      getMatches: (eventKey) => fetchTba(`/event/${eventKey}/matches`)
-    });
+    const locks = await checkPredictionLocks(current.state, normalized, req.authUser, { getMatches });
     if (!locks.ok) return res.status(locks.status).json({ error: locks.error, detail: locks.detail });
   }
 
@@ -215,11 +251,59 @@ router.post("/teams/join", limiters.code, auth, requireSameOrigin, smallJson, (r
   if (!team) return res.status(404).json({ error: "invalid_code" });
   const sub = req.authUser.sub;
   current.state.profileTeams[sub] = team.teamId;
-  // You run the team you're on, not one you've left.
-  for (const [teamId, admins] of Object.entries(current.state.teamAdmins)) {
-    if (teamId !== team.teamId && Array.isArray(admins) && admins.includes(sub)) current.state.teamAdmins[teamId] = admins.filter((id) => id !== sub);
-  }
+  dropAdminRolesExcept(current.state, sub, team.teamId);
   res.json({ ok: true, ...team, updatedAt: writeState(current.state, current.updatedAt) });
+});
+
+// You run the team you're on, not one you've left.
+function dropAdminRolesExcept(state, sub, keepTeamId) {
+  for (const [teamId, admins] of Object.entries(state.teamAdmins)) {
+    if (teamId !== keepTeamId && Array.isArray(admins) && admins.includes(sub)) state.teamAdmins[teamId] = admins.filter((id) => id !== sub);
+  }
+}
+
+// Create a team. Its code is made here (see server/teams.js), and a player can
+// make at most MAX_TEAMS_PER_USER. The creator runs it and joins it - a site
+// admin can pass join: false to make a team for others.
+router.post("/teams", limiters.write, auth, requireSameOrigin, smallJson, (req, res) => {
+  const name = String(req.body?.name ?? "").trim();
+  if (!name || name.length > MAX_NAME) return res.status(400).json({ error: "invalid_team_name" });
+  const current = readState();
+  const { state } = current;
+  const sub = req.authUser.sub;
+  const admin = isGlobalAdmin(state, req.authUser);
+  if (!admin && teamsCreatedBy(state, sub) >= MAX_TEAMS_PER_USER) return res.status(403).json({ error: "team_limit_reached" });
+  const join = admin ? req.body?.join !== false : true;
+  const teamId = `team_${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`;
+  const code = generateCode(state.teamInviteCodes);
+  state.groups[teamId] = { name, createdAt: Date.now(), createdBy: sub };
+  state.teamInviteCodes[teamId] = code;
+  state.teamAdmins[teamId] = join ? [sub] : [];
+  if (join) {
+    dropAdminRolesExcept(state, sub, teamId);
+    state.profileTeams[sub] = teamId;
+  }
+  try {
+    checkStateSize(current.state, state);
+  } catch {
+    return res.status(413).json({ error: "state_too_large" });
+  }
+  res.json({ ok: true, teamId, name, code, updatedAt: writeState(state, current.updatedAt) });
+});
+
+// A new invite code for a team (its admins, or a site admin). The old one stops working.
+router.post("/teams/:teamId/code", limiters.code, auth, requireSameOrigin, (req, res) => {
+  const current = readState();
+  const { state } = current;
+  const { teamId } = req.params;
+  if (!Object.prototype.hasOwnProperty.call(state.groups, teamId)) return res.status(404).json({ error: "not_found" });
+  const runsIt = Array.isArray(state.teamAdmins[teamId]) && state.teamAdmins[teamId].includes(req.authUser.sub);
+  if (!runsIt && !isGlobalAdmin(state, req.authUser)) return res.status(403).json({ error: "not_team_admin" });
+  const others = { ...state.teamInviteCodes };
+  delete others[teamId];
+  const code = generateCode(others);
+  state.teamInviteCodes[teamId] = code;
+  res.json({ ok: true, code, updatedAt: writeState(state, current.updatedAt) });
 });
 
 // ---------------------------------------------------------------- admin

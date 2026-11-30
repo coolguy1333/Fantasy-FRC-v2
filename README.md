@@ -101,7 +101,10 @@ deploy and cheap to maintain in a homelab:
 | f2 | 7 |
 | f3 | 8 |
 
-Predictions and bracket picks lock 10 minutes before the match starts. For
+Predictions and bracket picks lock 10 minutes before the match starts, or as soon
+as The Blue Alliance says it has started; a match with no scheduled time locks once
+the match before it has a result. Other players' picks stay hidden until a match
+locks (your own are always visible). For
 2023+ events, playoff games are picked (and scored) only in the bracket, so the
 same game never counts twice. The season leaderboard adds up each event's points.
 
@@ -259,6 +262,8 @@ public/
 | `DATA_DIR` | No | - | Same as `FF_DATA_DIR`, takes priority if both are set (used by Docker/WebManager deploys) |
 | `REQUIRE_HTTPS` | No | `false` | Reject non-HTTPS requests (except loopback) |
 | `TRUST_PROXY` | No | `false` | Only set `true` if a reverse proxy sits in front and sets `X-Forwarded-*` itself - otherwise those headers are client-controlled and this must stay `false` |
+| `TRUST_PROXY_HOPS` | No | `1` | With `TRUST_PROXY`, how many reverse proxies are in front (only the last this many `X-Forwarded-For` hops are trusted) |
+| `TRUST_CLOUDFLARE` | No | `false` | Rate limit by Cloudflare's `CF-Connecting-IP` (each visitor's real IP). Only if every request comes through Cloudflare (proxy or tunnel) - otherwise anyone could send that header |
 | `SESSION_TTL_DAYS` | No | `30` | How long a sign-in lasts (renewed while in use) |
 | `PUBLIC_URL` | No | - | The site's public address; also accepted as a same-origin host (set by WebManager) |
 | `BACKUP_KEEP_DAYS` | No | `14` | Daily database backups to keep in `DATA_DIR/backups` (`0` turns them off) |

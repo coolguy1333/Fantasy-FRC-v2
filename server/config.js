@@ -52,6 +52,13 @@ module.exports = {
   // default for a bare LXC exposed directly), a client can't spoof its own
   // IP and bypass the per-IP rate limits by forging X-Forwarded-For.
   trustProxy: bool(process.env.TRUST_PROXY, false),
+  // How many reverse proxies sit in front when TRUST_PROXY is on (1 = just one,
+  // e.g. nginx or WebManager). Only the last N X-Forwarded-For hops are trusted.
+  trustProxyHops: Math.max(1, Math.floor(positiveNumber(process.env.TRUST_PROXY_HOPS)) || 1),
+  // Behind Cloudflare, rate limit by the visitor's IP from CF-Connecting-IP. Only
+  // turn this on if every request really comes through Cloudflare: otherwise
+  // anyone can send that header and pick their own rate-limit bucket.
+  trustCloudflare: bool(process.env.TRUST_CLOUDFLARE, false),
   publicUrl: String(process.env.PUBLIC_URL || "").trim(),
   dataDir,
   dbPath: path.join(dataDir, "fantasyfrc.db"),

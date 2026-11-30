@@ -133,6 +133,17 @@ test("predictions lock server-side", async () => {
   assert.equal((await predict(boss, "2099test_qm1")).status, 200);
 });
 
+test("matches lock once TBA says they started, and untimed ones once the one before has a result", async () => {
+  const predict = (key) => save(alice, (p) => { p.predictionsByProfile.alice = { ...(p.predictionsByProfile.alice || {}), [key]: { winner: "red" } }; });
+  // qm1 played; qm2 has no time but qm1 has a result; qm3 has no time and qm2 has no
+  // result; qm4 is scheduled 2h out but has an actual_time.
+  assert.equal((await predict("2099locks_qm2")).status, 403, "untimed, previous match finished");
+  assert.equal((await predict("2099locks_qm3")).status, 200, "untimed, previous match not finished");
+  const started = await predict("2099locks_qm4");
+  assert.equal(started.status, 403, "TBA reports it started");
+  assert.equal(started.json.error, "prediction_locked");
+});
+
 test("bracket picks are per event and lock with their match", async () => {
   const pick = (key) => save(alice, (p) => { p.bracketPicksByProfile.alice = { ...(p.bracketPicksByProfile.alice || {}), [key]: "red" }; });
   assert.equal((await pick("2099test:u1")).status, 200); // bracket not in TBA yet: allowed
@@ -150,14 +161,12 @@ test("playoff bracket picks lock per game using TBA's set numbers", async () => 
   assert.equal((await pick("l6")).status, 200);
 });
 
+const createTeam = async (tok, name, extra = {}) => (await s.call("POST", "/api/teams", { tok, body: { name, ...extra } })).json;
+
 test("a team admin can remove a member; a stranger can't", async () => {
-  await save(alice, (p) => {
-    p.groups.t1 = { name: "T1", createdAt: 1 };
-    p.teamAdmins.t1 = ["alice"];
-    p.teamInviteCodes.t1 = "ABCDE";
-    p.profileTeams.alice = "t1";
-  });
-  assert.equal((await s.call("POST", "/api/teams/join", { tok: bob, body: { code: "abcde" } })).status, 200);
+  const t1 = await createTeam(alice, "T1");
+  assert.match(t1.code, /^[A-Z2-9]{5}$/, "the server makes the code");
+  assert.equal((await s.call("POST", "/api/teams/join", { tok: bob, body: { code: t1.code.toLowerCase() } })).status, 200);
   const stranger = await save(bob, (p) => { delete p.profileTeams.alice; });
   assert.equal(stranger.status, 403);
   const admin = await save(alice, (p) => { delete p.profileTeams.bob; });
@@ -167,64 +176,81 @@ test("a team admin can remove a member; a stranger can't", async () => {
 
 test("joining a team needs its code, checked by the server", async () => {
   const carol = token("carol");
-  await save(alice, (p) => {
-    p.groups.t2 = { name: "T2", createdAt: 2 };
-    p.teamAdmins.t2 = ["alice"];
-    p.teamInviteCodes.t2 = "QWERT";
-  });
+  const t2 = await createTeam(alice, "T2");
   // Writing the document can't put you on someone else's team...
-  const sneak = await save(carol, (p) => { p.profileTeams.carol = "t2"; });
+  const sneak = await save(carol, (p) => { p.profileTeams.carol = t2.teamId; });
   assert.equal(sneak.status, 403);
   assert.match(sneak.json.detail, /join_requires_code/);
   // ...the code endpoint can, and rejects bad codes.
   assert.equal((await s.call("POST", "/api/teams/join", { tok: carol, body: { code: "NOPE1" } })).status, 404);
   assert.equal((await s.call("POST", "/api/teams/join", { tok: carol, body: { code: "x" } })).status, 404);
-  assert.equal((await s.call("POST", "/api/teams/join", { body: { code: "QWERT" } })).status, 401);
-  const preview = await s.call("POST", "/api/teams/preview", { tok: carol, body: { code: "qwert" } });
+  assert.equal((await s.call("POST", "/api/teams/join", { body: { code: t2.code } })).status, 401);
+  const preview = await s.call("POST", "/api/teams/preview", { tok: carol, body: { code: t2.code.toLowerCase() } });
   assert.equal(preview.json.name, "T2");
   assert.equal((await getState(carol)).payload.profileTeams.carol, undefined); // previewing doesn't join
-  const join = await s.call("POST", "/api/teams/join", { tok: carol, body: { code: "QWERT" } });
+  const join = await s.call("POST", "/api/teams/join", { tok: carol, body: { code: t2.code } });
   assert.equal(join.status, 200);
   assert.equal(join.json.name, "T2");
-  assert.equal((await getState(carol)).payload.profileTeams.carol, "t2");
+  assert.equal((await getState(carol)).payload.profileTeams.carol, t2.teamId);
   // Leaving is a plain write.
   assert.equal((await save(carol, (p) => { delete p.profileTeams.carol; })).status, 200);
 });
 
-test("team codes are only visible to the team's admins and members (and global admins)", async () => {
+test("team codes are made by the server, private to the team, and never confirm a guess", async () => {
   const dave = token("dave");
   const eve = token("eve");
-  await save(dave, (p) => {
-    p.groups.t3 = { name: "T3", createdAt: 3 };
-    p.teamAdmins.t3 = ["dave"];
-    p.teamInviteCodes.t3 = "ZZZZ9";
-    p.profileTeams.dave = "t3";
-  });
+  const t3 = await createTeam(dave, "T3");
   const seenBy = async (tok) => (await getState(tok)).payload.teamInviteCodes;
-  assert.equal((await seenBy(dave)).t3, "ZZZZ9");
-  assert.equal((await seenBy(eve)).t3, undefined); // a stranger sees no codes at all
-  assert.equal((await seenBy(boss)).t3, "ZZZZ9");
+  assert.equal((await seenBy(dave))[t3.teamId], t3.code);
+  assert.equal((await seenBy(eve))[t3.teamId], undefined); // a stranger sees no codes at all
+  assert.equal((await seenBy(boss))[t3.teamId], t3.code);
   // A stranger's ordinary save must not wipe the codes they can't see.
   assert.equal((await save(eve, (p) => { p.profiles.eve = { name: "Eve" }; })).status, 200);
-  assert.equal((await seenBy(boss)).t3, "ZZZZ9");
-  // Nor can they set one: a duplicate of a hidden code is refused.
-  const dup = await save(eve, (p) => {
+  assert.equal((await seenBy(boss))[t3.teamId], t3.code);
+  // A team made by writing the document (tabs from before /api/teams) gets a code
+  // from the server, whatever code was sent - so sending someone's code as a guess
+  // neither fails nor reveals anything.
+  const guess = await save(eve, (p) => {
     p.groups.t4 = { name: "T4", createdAt: 4 };
     p.teamAdmins.t4 = ["eve"];
-    p.teamInviteCodes.t4 = "zzzz9";
+    p.teamInviteCodes.t4 = t3.code;
     p.profileTeams.eve = "t4";
   });
-  assert.equal(dup.status, 400);
-  assert.equal(dup.json.detail, "duplicate_team_code");
-  // Creating a team with a fresh code is fine and shows up for its creator.
-  const ok = await save(eve, (p) => {
-    p.groups.t4 = { name: "T4", createdAt: 4 };
-    p.teamAdmins.t4 = ["eve"];
-    p.teamInviteCodes.t4 = "FRESH";
-    p.profileTeams.eve = "t4";
+  assert.equal(guess.status, 200);
+  const t4code = (await seenBy(eve)).t4;
+  assert.match(t4code, /^[A-Z2-9]{5}$/);
+  assert.notEqual(t4code, t3.code);
+  assert.equal((await getState(boss)).payload.groups.t4.createdBy, "eve", "the server records who made it");
+  // A team admin's new code comes from the server too.
+  const fresh = await s.call("POST", `/api/teams/${t3.teamId}/code`, { tok: dave });
+  assert.equal(fresh.status, 200);
+  assert.notEqual(fresh.json.code, t3.code);
+  assert.equal((await s.call("POST", `/api/teams/${t3.teamId}/code`, { tok: eve })).status, 403);
+  // Even a site admin setting a clashing code gets a generic error, not "duplicate".
+  const clash = await save(boss, (p) => { p.teamInviteCodes.t4 = fresh.json.code; });
+  assert.equal(clash.status, 400);
+  assert.deepEqual(clash.json, { error: "invalid_payload" });
+});
+
+test("a player can make at most 3 teams", async () => {
+  const fay = token("fay");
+  for (const name of ["A", "B", "C"]) assert.equal((await s.call("POST", "/api/teams", { tok: fay, body: { name } })).status, 200);
+  const fourth = await s.call("POST", "/api/teams", { tok: fay, body: { name: "D" } });
+  assert.equal(fourth.status, 403);
+  assert.equal(fourth.json.error, "team_limit_reached");
+  // The document route has the same limit.
+  const viaDoc = await save(fay, (p) => {
+    p.groups.fayD = { name: "D", createdAt: 1 };
+    p.teamAdmins.fayD = ["fay"];
+    p.profileTeams.fay = "fayD";
   });
-  assert.equal(ok.status, 200);
-  assert.equal((await seenBy(eve)).t4, "FRESH");
+  assert.equal(viaDoc.status, 403);
+  assert.equal(viaDoc.json.error, "team_limit_reached");
+  // Site admins aren't limited; they can also make a team without joining it.
+  const forOthers = await createTeam(boss, "Made for others", { join: false });
+  assert.ok(forOthers.teamId);
+  assert.deepEqual((await getState(boss)).payload.teamAdmins[forOthers.teamId], []);
+  assert.equal((await s.call("POST", "/api/teams", { tok: fay, body: { name: " " } })).status, 400);
 });
 
 test("oversized fields are rejected", async () => {

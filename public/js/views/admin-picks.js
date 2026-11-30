@@ -56,7 +56,7 @@ function openMatchPicks(match) {
             const before = mine[match.key];
             if (!e.winner && e.score === null) delete mine[match.key];
             else if (!before || before.winner !== (e.winner || undefined) || before.score !== e.score) {
-              mine[match.key] = { ...(before || {}), winner: e.winner || undefined, score: e.score, predictedAt: before?.predictedAt || Date.now(), editedByAdmin: true };
+              mine[match.key] = { ...(e.winner ? { winner: e.winner } : {}), score: e.score };
             }
             if (Object.keys(mine).length) state.predictionsByProfile[e.sub] = mine;
             else delete state.predictionsByProfile[e.sub];

@@ -6,7 +6,7 @@ const { startServer, token } = require("./helpers/server");
 test("the setup code from the log makes the owner an admin, once", async () => {
   const s = await startServer({ GLOBAL_ADMIN_EMAILS: "" });
   try {
-    const code = /Admin setup code: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(s.log())?.[1];
+    const code = (await s.waitForLog(/Admin setup code: ([A-Z0-9]{4}-[A-Z0-9]{4})/))[1];
     assert.ok(code, "setup code is printed at startup");
     const owner = token("owner");
     assert.equal((await s.call("GET", "/api/runtime-config")).json.adminClaimAvailable, true);

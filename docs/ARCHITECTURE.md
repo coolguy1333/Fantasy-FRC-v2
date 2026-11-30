@@ -71,11 +71,11 @@ defined in `server/state/schema.js`:
 | Domain | Shape | Purpose |
 |---|---|---|
 | `profiles` | `{ [profileId]: { name, teamNumber } }` | Display name / team number per player |
-| `predictionsByProfile` | `{ [profileId]: { [matchKey]: { winner, score, predictedAt } } }` | Match predictions |
+| `predictionsByProfile` | `{ [profileId]: { [matchKey]: { winner, score } } }` | Match predictions (older picks may also carry `predictedAt`) |
 | `bracketPicksByProfile` | `{ [profileId]: { ["<eventKey>:<gameId>"]: "red"\|"blue" } }` | Playoff bracket winner picks, per event |
 | `bracketScoreByProfile` | `{ [profileId]: { ["<eventKey>:<gameId>"]: number } }` | Playoff bracket score guesses, per event |
-| `eventSummaries` | `{ [profileId]: {...} }` | Reserved for per-profile per-event summaries |
-| `groups` | `{ [teamId]: { name, createdAt } }` | Team records |
+| `eventSummaries` | `{ [profileId]: {} }` | Reserved; nothing writes it yet, so entries have no fields |
+| `groups` | `{ [teamId]: { name, createdAt, createdBy } }` | Team records (`createdBy` is set by the server; older teams lack it) |
 | `profileTeams` | `{ [profileId]: teamId }` | Which team each player belongs to |
 | `teamAdmins` | `{ [teamId]: [profileId, ...] }` | Who administers each team |
 | `teamInviteCodes` | `{ [teamId]: "ABCDE" }` | 5-character join codes (secret: only sent to the team's admins and members) |
@@ -108,12 +108,15 @@ The rules, roughly in the order they're checked (`checkAuthorization`):
    `eventSummaries`, `bracketPicksByProfile`, `bracketScoreByProfile`,
    `profileSetupDone`) - a user may only change the entry keyed by their own
    `profileId`.
-3. **Team creation** - a *new* key across `groups` + `teamAdmins` +
-   `teamInviteCodes` is allowed for any signed-in user, but only if they are
-   making themselves the team's *sole* admin (`isNewTeamCreation` in
-   `authorize.js`). This is what lets "Create Team" work without needing a
-   global admin to provision every team by hand. At most one new team may be
-   created per write, to keep this narrow.
+3. **Team creation** - the app creates teams with `POST /api/teams`, which makes the
+   code on the server. A *new* key across `groups` + `teamAdmins` +
+   `teamInviteCodes` in a document write is still allowed (tabs from before that
+   endpoint), but only if the writer makes themselves the team's *sole* admin
+   (`isNewTeamCreation` in `authorize.js`), at most one per write. Either way
+   (`server/teams.js`): a player can make at most 3 teams, the server stamps
+   `createdBy`, and any code a player's write adds or changes is replaced with a
+   server-made one - so a player can never choose a code, and an error can never
+   confirm that a code exists.
 4. **Existing team records** - once a team exists, only its listed admins
    (`teamAdmins[teamId]`) may change its `groups`/`teamAdmins`/
    `teamInviteCodes` entries.
@@ -149,9 +152,12 @@ On top of the diff-based rules, `PUT /api/state` also:
   data (admins).
 - **Enforces prediction locks** (`server/state/locks.js`). Every changed
   prediction or bracket pick is checked against live TBA data; picks for a
-  match that has been played or is within 10 minutes of starting are refused
-  with `403 prediction_locked`, unless an admin override in `adminByEvent` says
-  otherwise ("open" keeps an unplayed match open; "locked" closes it early).
+  match that has been played, has started (TBA's `actual_time`), is within 10
+  minutes of its start time, or has no time while the match before it has a
+  result are refused with `403 prediction_locked`, unless an admin override in
+  `adminByEvent` says otherwise ("open" keeps an unstarted match open; "locked"
+  closes it early). `previousMatchMap` defines "the match before" (qualifications,
+  then each playoff level, by set and match number); the browser has the same rule.
   If TBA is down, the server uses its last good copy of the schedule for up to
   30 minutes (times barely change, so locks still close on schedule); past that
   the write is refused (`503`) rather than guessed. Global admins are exempt.
@@ -159,23 +165,39 @@ On top of the diff-based rules, `PUT /api/state` also:
   `globalAdminIds` and `globalAdminEmails` are returned empty to non-admins, and
   `teamInviteCodes` only holds the codes of teams the caller runs or belongs to.
   On write the server restores the real values before diffing, so a caller's
-  copy of something they couldn't see is never trusted. Duplicate codes are
-  refused, since creators can't see the codes they might collide with.
+  copy of something they couldn't see is never trusted. A code clash (only a site
+  admin can choose a code) gets a generic `invalid_payload`.
+- **Keeps other players' picks private until they lock** (`server/state/visibility.js`).
+  Non-admins get their own picks, and others' only on matches that are closed under
+  the lock rule above (worked out from TBA data, recomputed at most every 5 seconds;
+  events whose matches are all finished are only re-checked every 30 minutes). Each
+  answer carries a `lockStamp`; a poll that sends its stamp back gets the picks that
+  became visible since. If TBA can't be reached, that event's picks stay hidden.
+  A whole-document write from a player gets the hidden picks put back before diffing.
+- **Checks shapes and sizes** (`server/state/shape.js`), only for entries the write
+  adds or changes (inside a player's picks, only the changed picks), so data saved by
+  older versions loads and saves unchanged. Changed entries keep only their known
+  fields with the right types (a pick is `{ winner, score }`). One entry may be up to
+  200 KB and the whole document 16 MB; anything already larger may shrink, not grow.
+  Players' request bodies are limited to 256 KB (site admins: 8 MB, for restores).
 - **Caps text sizes** (`validateState` in `schema.js`).
 
 ## Sync and offline-safety
 
 **Small writes and reads.** The document is still one JSON object, but it doesn't
-travel whole. A save is `PATCH /api/state` with just the changed keys per domain
-(`server/state/patch.js`; `public/js/patch.js` is the browser copy and
-`test/patch.test.js` keeps them identical). The server applies the patch to the
-current document and then runs exactly the same checks as a whole-document `PUT`
-(validation, authorization, locks); a write that changes nothing makes no new
-version. `server/db.js` keeps the parsed document in memory (this process is the
-only writer) and a log of the last 500 writes as patches, so a poll with
-`?since=<version>&delta=1` gets only what changed since then, redacted for the
-caller. A version older than the log (or from before a restart), or a caller
-whose admin role changed, gets the whole document instead.
+travel whole. A save is `PATCH /api/state` with just the changed keys per domain,
+and for players' pick maps just the changed picks (`deep`) (`server/state/patch.js`;
+`public/js/patch.js` is the browser copy and `test/patch.test.js` keeps them
+identical). The server applies the patch to the current document and then runs
+exactly the same checks as a whole-document `PUT` (shapes, validation,
+authorization, locks); a write that changes nothing makes no new version.
+`server/db.js` keeps the parsed document in memory (this process is the only
+writer) and a log of recent writes as small diffs (one pick is logged as that
+pick; at most 500 writes and 4 MB, and a write whose diff is over 64 KB is logged
+as a gap), so a poll with `?since=<version>&delta=1` gets only what changed since
+then, redacted for the caller. A version older than the log, from before a
+restart or across a gap, or a caller whose admin role changed, gets the whole
+document instead. Polls without `v=2` (tabs from before `deep`) get whole entries.
 
 `public/js/store.js` is the client-side state manager. Things worth
 understanding if you're touching it:

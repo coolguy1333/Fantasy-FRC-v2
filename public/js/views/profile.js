@@ -3,7 +3,6 @@ import { store } from "../store.js";
 import { runtime } from "../runtime.js";
 import { el, showModal, toast, copyText, confirmDialog, fill } from "../ui.js";
 
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I to misread
 const NAME_MAX = 40;
 
 export const myTeamId = () => store.state.profileTeams?.[store.profileId] || null;
@@ -17,27 +16,15 @@ export function clearInvite() {
   if (new URLSearchParams(location.search).has("team")) history.replaceState(null, "", location.pathname + location.hash);
 }
 
-export function genCode(existingCodes) {
-  const taken = new Set(Object.values(existingCodes || {}).map((c) => String(c).toUpperCase()));
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    let code = "";
-    for (let i = 0; i < 5; i += 1) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    if (!taken.has(code)) return code;
-  }
-  throw new Error("could_not_generate_unique_code");
-}
-
+// The server makes the team (and its code), puts you on it and makes you its admin.
 export async function createTeam(name) {
-  const teamId = `team_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const code = genCode(store.state.teamInviteCodes);
-  const result = await store.mutate((state) => {
-    dropAdminOfCurrentTeam(state);
-    state.groups[teamId] = { name, createdAt: Date.now() };
-    state.teamInviteCodes[teamId] = code;
-    state.teamAdmins[teamId] = [store.profileId];
-    state.profileTeams[store.profileId] = teamId;
-  });
-  return { ok: result.ok, teamId, code };
+  try {
+    const team = await api.createTeam(name);
+    await store.reload();
+    return { ok: true, teamId: team.teamId, code: team.code };
+  } catch (err) {
+    return { ok: false, error: err.message === "team_limit_reached" ? "team_limit_reached" : "failed" };
+  }
 }
 
 // The server checks the code, so a team can't be joined by guessing its id.
@@ -191,7 +178,7 @@ function teamSection({ draft, redraw }) {
             e.target.disabled = true;
             const result = await createTeam(name).catch(() => ({ ok: false }));
             e.target.disabled = false;
-            if (!result.ok) return show(createError, "Couldn't create the team. Please try again.");
+            if (!result.ok) return show(createError, result.error === "team_limit_reached" ? "You've already made 3 teams - that's the limit." : "Couldn't create the team. Please try again.");
             draft.newTeam = "";
             toast("Team created - share the invite link with your teammates");
             redraw();

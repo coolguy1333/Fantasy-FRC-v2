@@ -18,6 +18,17 @@ async function loadClient() {
 const sf = (set, match = 1, year = 2099) => ({ key: `${year}x_sf${set}m${match}`, comp_level: "sf", set_number: set, match_number: match });
 const fin = (match) => ({ key: `2099x_f1m${match}`, comp_level: "f", set_number: 1, match_number: match });
 
+test("browser and server agree on which match comes before which", async () => {
+  const client = await loadClient();
+  const { previousMatchMap } = require("../server/state/locks");
+  const m = (key, level, set, num) => ({ key: `2099x_${key}`, comp_level: level, set_number: set, match_number: num });
+  const matches = [m("f1m1", "f", 1, 1), m("qm2", "qm", 1, 2), m("pm1", "pm", 1, 1), m("sf2m1", "sf", 2, 1), m("qm1", "qm", 1, 1), m("sf1m1", "sf", 1, 1), m("qm10", "qm", 1, 10)];
+  const names = (map) => Object.fromEntries([...map].map(([k, v]) => [k, v ? v.key : null]));
+  const expected = { "2099x_qm1": null, "2099x_qm2": "2099x_qm1", "2099x_qm10": "2099x_qm2", "2099x_sf1m1": "2099x_qm10", "2099x_sf2m1": "2099x_sf1m1", "2099x_f1m1": "2099x_sf2m1" };
+  assert.deepEqual(names(previousMatchMap(matches)), expected, "server order (practice matches aren't in the chain)");
+  assert.deepEqual(names(client.previousMatchMap(matches)), expected, "browser order");
+});
+
 test("every bracket game maps to its own id, from real TBA data", async () => {
   const client = await loadClient();
   const expected = ["u1", "u2", "u3", "u4", "l1", "l2", "u5", "u6", "l3", "l4", "u7", "l5", "l6"];

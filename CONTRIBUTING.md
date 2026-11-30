@@ -31,6 +31,10 @@ together, and [`docs/API.md`](./docs/API.md) for the REST API.
   (`server/security.js`) blocks inline script by design. Wire new
   interactivity with `addEventListener` from a `.js` file instead, following
   the pattern in `public/js/main.js`.
+- **If you touched what a write may contain** (`server/state/shape.js`, `teams.js`) or
+  who sees what (`server/state/visibility.js`, `redact.js`): add a case to
+  `test/hardening.test.js` - including one that must be refused - and remember
+  that only *changed* entries are checked, so old saved data must keep loading.
 - **If you touched `server/state/patch.js` or `public/js/patch.js`**: change both
   the same way - `test/patch.test.js` fails if the browser and server describe a
   change differently.
