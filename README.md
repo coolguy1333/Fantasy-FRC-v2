@@ -101,6 +101,9 @@ deploy and cheap to maintain in a homelab:
 | f2 | 7 |
 | f3 | 8 |
 
+Finals are best of three: once the same alliance has won Final 1 and Final 2,
+Final 3 shows as "Not needed" - it can't be picked and is worth nothing.
+
 Predictions and bracket picks lock 10 minutes before the match starts, or as soon
 as The Blue Alliance says it has started; a match with no scheduled time locks once
 the match before it has a result. Other players' picks stay hidden until a match
