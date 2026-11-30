@@ -26,20 +26,14 @@
       "required": false
     },
     {
-      "name": "TRUST_PROXY",
-      "description": "Set to true when the app sits behind a reverse proxy that sets X-Forwarded-For / X-Forwarded-Proto (WebManager does, and sets this for you). Leave false if the app is reachable directly: then those headers come from the client and can't be trusted.",
-      "choices": ["true", "false"],
-      "required": false
-    },
-    {
       "name": "TRUST_PROXY_HOPS",
-      "description": "How many reverse proxies are in front of the app when TRUST_PROXY is on. 1 (the default) is right for WebManager or a single nginx.",
+      "description": "How many reverse proxies sit in front of the app (WebManager turns on TRUST_PROXY for you). Leave this at 1 on WebManager: its nginx passes Cloudflare's X-Forwarded-For through without adding a hop, so the last entry is the visitor's IP.",
       "default": "1",
       "required": false
     },
     {
       "name": "TRUST_CLOUDFLARE",
-      "description": "Set to true if every request reaches the app through Cloudflare (a Cloudflare proxy or tunnel): rate limits then use each visitor's real IP from CF-Connecting-IP instead of treating everyone behind Cloudflare as one visitor. Leave false otherwise - without Cloudflare in front, anyone could send that header.",
+      "description": "Leave false on WebManager. Behind its Cloudflare tunnel each visitor's IP already reaches the app as the last X-Forwarded-For entry (Cloudflare adds it; WebManager's nginx passes the header on), and that's what rate limits use. Setting true there is also safe, since only the tunnel can reach the app. Without WebManager, set true only if every request comes through Cloudflare - otherwise anyone could send CF-Connecting-IP and pick their own rate-limit bucket.",
       "default": "false",
       "choices": ["true", "false"],
       "required": false
