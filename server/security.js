@@ -1,16 +1,18 @@
 const rateLimit = require("express-rate-limit");
 const config = require("./config");
 const { readSessionId } = require("./sessions");
+const { rateLimitKey } = require("./ip");
 
 // Whose request is it, for rate limiting: the visitor's IP. With TRUST_CLOUDFLARE
 // that's Cloudflare's CF-Connecting-IP header; otherwise Express's req.ip (which
-// honours TRUST_PROXY / TRUST_PROXY_HOPS).
+// honours TRUST_PROXY / TRUST_PROXY_HOPS). Behind WebManager and a Cloudflare
+// tunnel, req.ip is already the visitor's IP - see README "Client IPs".
 function clientKey(req) {
   if (config.trustCloudflare) {
     const ip = String(req.headers["cf-connecting-ip"] || "").trim();
-    if (ip && ip.length <= 64) return ip;
+    if (ip && ip.length <= 64) return rateLimitKey(ip);
   }
-  return req.ip;
+  return rateLimitKey(req.ip);
 }
 
 function makeLimiter(max) {
