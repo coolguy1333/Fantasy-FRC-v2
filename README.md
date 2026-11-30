@@ -261,7 +261,7 @@ public/
 | `FF_DATA_DIR` | No | `./data` | Directory holding `fantasyfrc.db` (self-hosted deploys) |
 | `DATA_DIR` | No | - | Same as `FF_DATA_DIR`, takes priority if both are set (used by Docker/WebManager deploys) |
 | `REQUIRE_HTTPS` | No | `false` | Reject non-HTTPS requests (except loopback) |
-| `TRUST_PROXY` | No | `false` | Only set `true` if a reverse proxy sits in front and sets `X-Forwarded-*` itself - otherwise those headers are client-controlled and this must stay `false` |
+| `TRUST_PROXY` | No | `false` | Only set `true` if a reverse proxy sits in front and sets `X-Forwarded-*` itself - otherwise those headers are client-controlled and this must stay `false`. WebManager sets this to `true` itself, so it isn't one of the app's WebManager settings |
 | `TRUST_PROXY_HOPS` | No | `1` | With `TRUST_PROXY`, how many reverse proxies are in front (only the last this many `X-Forwarded-For` hops are trusted) |
 | `TRUST_CLOUDFLARE` | No | `false` | Rate limit by Cloudflare's `CF-Connecting-IP` (each visitor's real IP). Only if every request comes through Cloudflare (proxy or tunnel) - otherwise anyone could send that header |
 | `SESSION_TTL_DAYS` | No | `30` | How long a sign-in lasts (renewed while in use) |
