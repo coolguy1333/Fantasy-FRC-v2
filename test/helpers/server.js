@@ -41,8 +41,19 @@ async function startServer(env = {}) {
     return { status: res.status, json, headers: res.headers, setCookie: res.headers.get("set-cookie") || "" };
   }
 
+  // Startup lines after "listening" (admins, the setup code, warnings on stderr)
+  // arrive as separate writes, so a test that needs one must wait for it.
+  async function waitForLog(re, ms = 5000) {
+    for (const end = Date.now() + ms; Date.now() < end; ) {
+      const m = re.exec(log);
+      if (m) return m;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`log never matched ${re}:\n${log}`);
+  }
+
   return {
-    base, port, dataDir, call, log: () => log,
+    base, port, dataDir, call, log: () => log, waitForLog,
     stop: () => new Promise((resolve) => { child.once("exit", resolve); child.kill("SIGTERM"); }),
     cleanup() { fs.rmSync(dataDir, { recursive: true, force: true }); }
   };

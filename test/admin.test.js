@@ -25,7 +25,7 @@ async function save(tok, mutate) {
 test("admin emails match however the address was written", async () => {
   const res = await s.call("POST", "/api/auth/verify", { body: { idToken: boss } });
   assert.equal(res.json.isGlobalAdmin, true);
-  assert.match(s.log(), /Global admins from GLOBAL_ADMIN_EMAILS: f\*\*\*@gmail\.com, s\*\*\*@example\.com/);
+  await s.waitForLog(/Global admins from GLOBAL_ADMIN_EMAILS: f\*\*\*@gmail\.com, s\*\*\*@example\.com/);
   const other = await s.call("POST", "/api/auth/verify", { body: { idToken: alice } });
   assert.equal(other.json.isGlobalAdmin, false);
 });
