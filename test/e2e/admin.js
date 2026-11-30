@@ -93,7 +93,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click(".modal-card button:has-text('Save')");
   await wait(800);
   const dee3 = (await state()).predictionsByProfile.dee["2099demo_qm3"];
-  check("admin can fix a pick on a finished match", dee3.winner === "blue" && dee3.editedByAdmin === true);
+  check("admin can fix a pick on a finished match", dee3.winner === "blue" && Object.keys(dee3).every((k) => k === "winner" || k === "score"), JSON.stringify(dee3));
 
   // ---- feedback
   await section("Feedback");

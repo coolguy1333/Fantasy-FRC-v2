@@ -191,8 +191,12 @@ function setPrediction(matchKey, patch) {
   store.mutate((state) => {
     const profileId = store.profileId;
     state.predictionsByProfile[profileId] = state.predictionsByProfile[profileId] || {};
-    const existing = state.predictionsByProfile[profileId][matchKey] || {};
-    state.predictionsByProfile[profileId][matchKey] = { ...existing, ...patch, predictedAt: Date.now() };
+    // A pick is only { winner, score } (the server keeps nothing else); clearing
+    // the score of a pick with no winner removes it.
+    const { winner, score } = { ...(state.predictionsByProfile[profileId][matchKey] || {}), ...patch };
+    const next = { ...(winner ? { winner } : {}), ...(typeof score === "number" ? { score } : {}) };
+    if (Object.keys(next).length) state.predictionsByProfile[profileId][matchKey] = next;
+    else delete state.predictionsByProfile[profileId][matchKey];
   });
 }
 

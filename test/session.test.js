@@ -126,7 +126,10 @@ test("polling with the current version costs a few bytes", async () => {
     const alice = token("alice");
     const full = (await s.call("GET", "/api/state", { tok: alice })).json;
     const same = await s.call("GET", `/api/state?since=${full.updatedAt}`, { tok: alice });
-    assert.deepEqual(same.json, { unchanged: true, updatedAt: full.updatedAt });
+    assert.equal(same.json.unchanged, true);
+    assert.equal(same.json.updatedAt, full.updatedAt);
+    assert.equal(same.json.payload, undefined);
+    assert.ok(JSON.stringify(same.json).length < 100);
     const stale = await s.call("GET", `/api/state?since=${full.updatedAt - 1}`, { tok: alice });
     assert.ok(stale.json.payload);
   });

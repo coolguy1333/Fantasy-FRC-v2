@@ -139,15 +139,11 @@ test.describe("over the API", () => {
   });
 
   test("team code visibility follows team changes in polls", async () => {
-    const v = await version(alice);
-    const created = await patch(alice, {
-      updatedAt: v,
-      patch: { groups: { set: { tA: { name: "A team", createdAt: 1 } } }, teamAdmins: { set: { tA: ["alice"] } }, teamInviteCodes: { set: { tA: "AAAAA" } }, profileTeams: { set: { alice: "tA" } } }
-    });
-    assert.equal(created.status, 200);
+    const created = (await s.call("POST", "/api/teams", { tok: alice, body: { name: "A team" } })).json;
+    assert.ok(created.code);
     const since = await version(bob);
-    assert.equal((await s.call("POST", "/api/teams/join", { tok: bob, body: { code: "AAAAA" } })).status, 200);
+    assert.equal((await s.call("POST", "/api/teams/join", { tok: bob, body: { code: created.code } })).status, 200);
     const delta = (await s.call("GET", `/api/state?since=${since}&delta=1&admin=0`, { tok: bob })).json;
-    assert.deepEqual(delta.patch.teamInviteCodes, { value: { tA: "AAAAA" } }, "joining makes the code visible");
+    assert.deepEqual(delta.patch.teamInviteCodes, { value: { [created.teamId]: created.code } }, "joining makes the code visible");
   });
 });

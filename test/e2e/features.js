@@ -22,6 +22,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- crowd picks: shown once a match locks, never while it's open
   check("finished matches show how the crowd picked", (await row("Qual 10").locator(".crowd-text").innerText()).includes("5 picks"));
   check("open matches don't show the crowd", (await row("Qual 13").locator(".crowd").count()) === 0);
+  const benSeen = await page.evaluate(async () => Object.keys((await import("/js/store.js")).store.state.predictionsByProfile.ben || {}));
+  check("the browser never receives others' picks on open matches", benSeen.includes("2099demo_qm1") && !benSeen.some((k) => /_qm1[3-5]$/.test(k)), benSeen.join(","));
 
   // ---- clear pick and the score-only hint
   const q16 = row("Qual 16");
