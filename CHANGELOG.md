@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.2.2](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.1...v2.2.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* rate limit IPv6 visitors per /64 so rotating addresses doesn't help ([537ab1d](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/537ab1d2b35ba1909a4c16d9f546438768f2741a))
+* show Final 3 as not needed once the finals are decided ([efe0427](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/efe0427abe8ead045d03da2f63cdf31a4e87cf7a))
+* stop listing TRUST_PROXY in webmanager.json so WebManager can update ([030b63f](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/030b63f71afebd15a6194e376c65fe84506c6d40))
+* unblock WebManager updates, show Final 3 as not needed, IPv6 rate limits ([409e6c3](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/409e6c37299d935a4441829ff6e865f46689a020))
+
 ## [2.2.1](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.0...v2.2.1) (2026-11-30)
 
 
