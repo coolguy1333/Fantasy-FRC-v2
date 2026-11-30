@@ -185,6 +185,20 @@ build and health check, on every pull request and push to `main`.
 
 Serves on `http://127.0.0.1:3000`.
 
+## Releases
+
+Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
+[release-please](https://github.com/googleapis/release-please):
+
+- Start every commit message and PR title with `fix:` (bug fix, bumps PATCH) or
+  `feat:` (new feature, bumps MINOR); use `feat!:` or a `BREAKING CHANGE:` footer
+  for breaking changes (bumps MAJOR). `docs:`, `chore:`, `refactor:`, `test:`,
+  `ci:`, `perf:` and `build:` are allowed too. A check on every PR enforces this.
+- Merge PRs with a **merge commit** (not squash), so every commit reaches `main` as written.
+- release-please keeps a release PR open with the next version and changelog.
+  Merge it when you want to ship: that updates `package.json`, tags `vX.Y.Z` and
+  publishes the release.
+
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) - how it's put together: request
@@ -249,3 +263,8 @@ public/
 | `PUBLIC_URL` | No | - | The site's public address; also accepted as a same-origin host (set by WebManager) |
 | `BACKUP_KEEP_DAYS` | No | `14` | Daily database backups to keep in `DATA_DIR/backups` (`0` turns them off) |
 | `LOCAL_API_ONLY` | No | `false` | Block non-loopback API access. Leave off behind a reverse proxy or in Docker - every request arrives from the proxy, so it would reject them all |
+
+## License
+
+[PolyForm Noncommercial 1.0.0](./LICENSE): free for noncommercial use; selling it
+or using it for profit needs written permission from Lawson Fingland.
