@@ -26,6 +26,25 @@
       "required": false
     },
     {
+      "name": "TRUST_PROXY",
+      "description": "Set to true when the app sits behind a reverse proxy that sets X-Forwarded-For / X-Forwarded-Proto (WebManager does, and sets this for you). Leave false if the app is reachable directly: then those headers come from the client and can't be trusted.",
+      "choices": ["true", "false"],
+      "required": false
+    },
+    {
+      "name": "TRUST_PROXY_HOPS",
+      "description": "How many reverse proxies are in front of the app when TRUST_PROXY is on. 1 (the default) is right for WebManager or a single nginx.",
+      "default": "1",
+      "required": false
+    },
+    {
+      "name": "TRUST_CLOUDFLARE",
+      "description": "Set to true if every request reaches the app through Cloudflare (a Cloudflare proxy or tunnel): rate limits then use each visitor's real IP from CF-Connecting-IP instead of treating everyone behind Cloudflare as one visitor. Leave false otherwise - without Cloudflare in front, anyone could send that header.",
+      "default": "false",
+      "choices": ["true", "false"],
+      "required": false
+    },
+    {
       "name": "REQUIRE_HTTPS",
       "description": "Reject plain-HTTP requests. Safe to leave on: the app always sits behind the platform's HTTPS proxy.",
       "default": "true",
