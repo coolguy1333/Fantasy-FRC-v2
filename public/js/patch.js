@@ -3,11 +3,27 @@
 //
 //   { [domain]: { set: { [key]: value }, unset: [key, ...] } }   object domains
 //   { [domain]: { value: <whole new value> } }                   arrays / booleans
+//   { [domain]: { deep: { [key]: { set, unset } } } }            inside one player's picks
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const DEEP_DOMAINS = new Set(["predictionsByProfile", "bracketPicksByProfile", "bracketScoreByProfile"]);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// What changed between two plain objects, as { set, unset } (either may be absent).
+function diffKeys(a, b) {
+  const set = {};
+  const unset = [];
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (!has(b, key)) unset.push(key);
+    else if (!has(a, key) || !same(a[key], b[key])) set[key] = b[key];
+  }
+  const out = {};
+  if (Object.keys(set).length) out.set = set;
+  if (unset.length) out.unset = unset;
+  return out;
+}
 
 export function diffState(prev, next) {
   const patch = {};
@@ -15,16 +31,18 @@ export function diffState(prev, next) {
     const a = prev?.[domain];
     const b = next?.[domain];
     if (isPlainObject(a) && isPlainObject(b)) {
-      const set = {};
-      const unset = [];
-      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-        if (!has(b, key)) unset.push(key);
-        else if (!has(a, key) || !same(a[key], b[key])) set[key] = b[key];
+      const entry = diffKeys(a, b);
+      if (DEEP_DOMAINS.has(domain) && entry.set) {
+        // A player's map that existed before and still does: send only what changed inside it.
+        for (const key of Object.keys(entry.set)) {
+          if (!isPlainObject(a[key]) || !isPlainObject(b[key])) continue;
+          entry.deep = entry.deep || {};
+          entry.deep[key] = diffKeys(a[key], b[key]);
+          delete entry.set[key];
+        }
+        if (!Object.keys(entry.set).length) delete entry.set;
       }
-      const entry = {};
-      if (Object.keys(set).length) entry.set = set;
-      if (unset.length) entry.unset = unset;
-      if (entry.set || entry.unset) patch[domain] = entry;
+      if (entry.set || entry.unset || entry.deep) patch[domain] = entry;
     } else if (!same(a, b)) {
       patch[domain] = { value: b };
     }
@@ -35,19 +53,38 @@ export function diffState(prev, next) {
 // Throws { status: 400 } on anything that isn't a well-formed patch.
 function checkPatch(patch) {
   const bad = (detail) => Object.assign(new Error("invalid_patch"), { status: 400, detail });
+  const checkKeys = (keys, domain) => {
+    const forbidden = keys.find((k) => FORBIDDEN_KEYS.has(k));
+    if (forbidden) throw bad(`key:${domain}:${forbidden}`);
+  };
+  const checkSetUnset = (entry, domain) => {
+    if (has(entry, "set") && !isPlainObject(entry.set)) throw bad(`set:${domain}`);
+    if (has(entry, "unset") && !(Array.isArray(entry.unset) && entry.unset.every((k) => typeof k === "string"))) throw bad(`unset:${domain}`);
+    checkKeys([...Object.keys(entry.set || {}), ...(entry.unset || [])], domain);
+  };
   if (!isPlainObject(patch)) throw bad("not_an_object");
   for (const [domain, entry] of Object.entries(patch)) {
     if (!isPlainObject(entry)) throw bad(`entry:${domain}`);
     if (has(entry, "value")) {
-      if (has(entry, "set") || has(entry, "unset")) throw bad(`mixed:${domain}`);
+      if (has(entry, "set") || has(entry, "unset") || has(entry, "deep")) throw bad(`mixed:${domain}`);
       continue;
     }
-    if (has(entry, "set") && !isPlainObject(entry.set)) throw bad(`set:${domain}`);
-    if (has(entry, "unset") && !(Array.isArray(entry.unset) && entry.unset.every((k) => typeof k === "string"))) throw bad(`unset:${domain}`);
-    const keys = [...Object.keys(entry.set || {}), ...(entry.unset || [])];
-    const forbidden = keys.find((k) => FORBIDDEN_KEYS.has(k));
-    if (forbidden) throw bad(`key:${forbidden}`);
+    checkSetUnset(entry, domain);
+    if (has(entry, "deep")) {
+      if (!isPlainObject(entry.deep)) throw bad(`deep:${domain}`);
+      checkKeys(Object.keys(entry.deep), domain);
+      for (const inner of Object.values(entry.deep)) {
+        if (!isPlainObject(inner)) throw bad(`deep:${domain}`);
+        checkSetUnset(inner, domain);
+      }
+    }
   }
+}
+
+function applySetUnset(target, { set, unset }) {
+  for (const [key, value] of Object.entries(set || {})) target[key] = value;
+  for (const key of unset || []) delete target[key];
+  return target;
 }
 
 // Returns a new state with the patch applied; `state` itself is not modified.
@@ -59,15 +96,17 @@ export function applyPatch(state, patch) {
       out[domain] = entry.value;
       continue;
     }
-    const target = isPlainObject(out[domain]) ? { ...out[domain] } : {};
-    for (const [key, value] of Object.entries(entry.set || {})) target[key] = value;
-    for (const key of entry.unset || []) delete target[key];
+    const target = applySetUnset(isPlainObject(out[domain]) ? { ...out[domain] } : {}, entry);
+    for (const [key, inner] of Object.entries(entry.deep || {})) {
+      target[key] = applySetUnset(isPlainObject(target[key]) ? { ...target[key] } : {}, inner);
+    }
     out[domain] = target;
   }
   return out;
 }
 
-// One patch with the effect of applying `patches` in order.
+// One patch with the effect of applying `patches` in order. Each key ends up with
+// exactly one operation: set (whole value), unset, or deep (changes inside it).
 export function mergePatches(patches) {
   const merged = {};
   for (const patch of patches) {
@@ -76,29 +115,53 @@ export function mergePatches(patches) {
         merged[domain] = { value: entry.value };
         continue;
       }
-      const into = merged[domain] && !has(merged[domain], "value") ? merged[domain] : { set: {}, unset: [] };
       if (merged[domain] && has(merged[domain], "value")) {
         // A keyed change on top of a whole value: fold it into the value.
         merged[domain] = { value: applyPatch({ [domain]: merged[domain].value }, { [domain]: entry })[domain] };
         continue;
       }
-      into.set = into.set || {};
-      into.unset = into.unset || [];
-      for (const [key, value] of Object.entries(entry.set || {})) {
-        into.set[key] = value;
-        into.unset = into.unset.filter((k) => k !== key);
+      const ops = (merged[domain] ||= { ops: new Map() }).ops;
+      for (const [key, value] of Object.entries(entry.set || {})) ops.set(key, { set: value });
+      for (const key of entry.unset || []) ops.set(key, { unset: true });
+      for (const [key, inner] of Object.entries(entry.deep || {})) {
+        const before = ops.get(key);
+        if (before && has(before, "set")) {
+          ops.set(key, { set: applySetUnset(isPlainObject(before.set) ? { ...before.set } : {}, inner) });
+        } else if (before?.unset) {
+          ops.set(key, { set: applySetUnset({}, inner) });
+        } else {
+          const deep = before?.deep || { set: {}, unset: [] };
+          for (const [k, v] of Object.entries(inner.set || {})) {
+            deep.set[k] = v;
+            deep.unset = deep.unset.filter((u) => u !== k);
+          }
+          for (const k of inner.unset || []) {
+            delete deep.set[k];
+            if (!deep.unset.includes(k)) deep.unset.push(k);
+          }
+          ops.set(key, { deep });
+        }
       }
-      for (const key of entry.unset || []) {
-        delete into.set[key];
-        if (!into.unset.includes(key)) into.unset.push(key);
-      }
-      merged[domain] = into;
     }
   }
-  for (const entry of Object.values(merged)) {
-    if (entry.set && !Object.keys(entry.set).length) delete entry.set;
-    if (entry.unset && !entry.unset.length) delete entry.unset;
+  const out = {};
+  for (const [domain, entry] of Object.entries(merged)) {
+    if (has(entry, "value")) {
+      out[domain] = entry;
+      continue;
+    }
+    const result = {};
+    for (const [key, op] of entry.ops) {
+      if (has(op, "set")) (result.set ||= {})[key] = op.set;
+      else if (op.unset) (result.unset ||= []).push(key);
+      else {
+        const inner = {};
+        if (Object.keys(op.deep.set).length) inner.set = op.deep.set;
+        if (op.deep.unset.length) inner.unset = op.deep.unset;
+        (result.deep ||= {})[key] = inner;
+      }
+    }
+    out[domain] = result;
   }
-  return merged;
+  return out;
 }
-

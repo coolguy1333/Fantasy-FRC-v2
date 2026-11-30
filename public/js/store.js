@@ -82,6 +82,8 @@ class Store {
     // just what changed on the server. Never shares objects with `state`.
     this.serverState = emptyState();
     this.updatedAt = 0;
+    // Which other players' picks we've been shown (they appear as matches lock).
+    this.lockStamp = "";
     this.listeners = new Set();
     this._pollHandle = null;
     this._saveInFlight = null;
@@ -181,6 +183,7 @@ class Store {
     this._resetSync();
     this.stopPolling();
     this.updatedAt = 0;
+    this.lockStamp = "";
     this.serverState = emptyState();
     this.state = loadGuestState();
     this.emit();
@@ -190,6 +193,7 @@ class Store {
     this.user = null;
     this._resetSync();
     this.updatedAt = 0;
+    this.lockStamp = "";
     this.serverState = emptyState();
     this.state = loadGuestState();
     this.emit();
@@ -220,6 +224,7 @@ class Store {
   // Full document: { payload }. Changes since our version: { patch }. Nothing new: { unchanged }.
   _adopt(result) {
     if (typeof result.isGlobalAdmin === "boolean") this.isGlobalAdmin = result.isGlobalAdmin;
+    if (typeof result.lockStamp === "string") this.lockStamp = result.lockStamp;
     if (result.patch) {
       this.serverState = applyPatch(this.serverState, structuredClone(result.patch));
       this.state = applyPatch(this.state, structuredClone(result.patch));
@@ -233,7 +238,7 @@ class Store {
   async loadRemote({ force = false } = {}) {
     if (this.dirty) return; // never clobber an unsaved local change
     const base = this.updatedAt;
-    const result = await api.getState(force || !base ? undefined : base, { delta: true, admin: this.isGlobalAdmin });
+    const result = await api.getState(force || !base ? undefined : base, { delta: true, admin: this.isGlobalAdmin, locks: this.lockStamp });
     // Something may have changed while the request was in flight.
     if (this.dirty || !this.user || this.updatedAt !== base) return;
     const recovered = this.syncError === "session_expired" || this.syncError === "save_failed" || this.syncError === "load_failed";
@@ -245,12 +250,9 @@ class Store {
       if (recovered) this.emit();
       return;
     }
-    if (force || result.updatedAt !== this.updatedAt) {
-      this._adopt(result);
-      this.emit();
-    } else if (recovered) {
-      this.emit();
-    }
+    // A patch can come with the same version: only which picks we may see changed.
+    this._adopt(result);
+    this.emit();
   }
 
   // Poll while the tab is in view, and catch up the moment it comes back.
@@ -343,8 +345,9 @@ class Store {
 
   // Someone saved first: catch up on just what they changed, then re-apply ours on top.
   async _rebase() {
-    const result = await api.getState(this.updatedAt || undefined, { delta: true, admin: this.isGlobalAdmin });
+    const result = await api.getState(this.updatedAt || undefined, { delta: true, admin: this.isGlobalAdmin, locks: this.lockStamp });
     if (typeof result.isGlobalAdmin === "boolean") this.isGlobalAdmin = result.isGlobalAdmin;
+    if (typeof result.lockStamp === "string") this.lockStamp = result.lockStamp;
     if (result.patch) this.serverState = applyPatch(this.serverState, structuredClone(result.patch));
     else if (result.payload) this.serverState = result.payload;
     this.state = structuredClone(this.serverState);

@@ -1,7 +1,8 @@
 import { store } from "../store.js";
 import { runtime } from "../runtime.js";
 import { el, fill, confirmDialog, showModal, isEditing, toast } from "../ui.js";
-import { genCode, inviteLinkFor } from "./profile.js";
+import { api } from "../api.js";
+import { inviteLinkFor } from "./profile.js";
 import { allPlayerIds, button, card, change, copyButton, isTeamAdmin, nameOf, pointsAtEvent, row, teamNameOf } from "./admin-common.js";
 
 const membersOf = (teamId) => Object.entries(store.state.profileTeams || {}).filter(([, t]) => t === teamId).map(([sub]) => sub);
@@ -54,9 +55,13 @@ export function teamManager(teamId, { global = false, onDeleted } = {}) {
         ]),
         button("New code", async () => {
           if (!(await confirmDialog("Make a new invite code? The current link and code will stop working.", { title: "New invite code", confirmLabel: "Make new code" }))) return;
-          change((state) => {
-            state.teamInviteCodes[teamId] = genCode(state.teamInviteCodes);
-          }, "New invite code ready");
+          try {
+            await api.newTeamCode(teamId); // the server makes the code
+            await store.reload();
+            toast("New invite code ready");
+          } catch {
+            toast("Couldn't make a new code right now", "error");
+          }
         })
       ])
     : el("p", { class: "muted small" }, "This team has no invite code.");
@@ -161,15 +166,16 @@ export function teamsSection() {
     nameInput,
     button(
       "Create team",
-      () => {
+      async () => {
         const name = nameInput.value.trim();
         if (!name) return toast("Give the team a name", "error");
-        const teamId = `team_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-        change((state) => {
-          state.groups[teamId] = { name, createdAt: Date.now() };
-          state.teamInviteCodes[teamId] = genCode(state.teamInviteCodes);
-          state.teamAdmins[teamId] = [];
-        }, `${name} created - add members or share its invite link`);
+        try {
+          await api.createTeam(name, { join: false }); // a site admin making a team for others
+          await store.reload();
+          toast(`${name} created - add members or share its invite link`);
+        } catch {
+          toast("Couldn't create the team right now", "error");
+        }
       },
       "load-btn"
     )

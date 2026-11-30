@@ -45,7 +45,9 @@ const REJECTION_MESSAGES = {
   prediction_locked: "That pick locked before it could be saved, so it was undone. Picks lock 10 minutes before a match starts.",
   forbidden_state_change: "The server didn't allow that change, so it was undone.",
   payload_too_large: "That change was too large to save, so it was undone.",
-  duplicate_team_code: "Another team already uses that code, so the new team wasn't created. Please try again."
+  state_too_large: "The site's data is full, so that change was undone. Tell a site admin.",
+  team_limit_reached: "You've already made 3 teams - that's the limit.",
+  invalid_payload: "The server couldn't accept that change, so it was undone."
 };
 
 function syncMessage() {
