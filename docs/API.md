@@ -139,7 +139,8 @@ outside what the requester is allowed to touch - see
   `{ "error": "prediction_locked", "detail": "<match key>" }` - a prediction or
   bracket pick for a match that has been played, has started (TBA's `actual_time`),
   is within 10 minutes of its start time, or has no time and the match before it
-  has a result (checked against live TBA data; global admins are exempt) - or
+  has a result (checked against live TBA data; global admins are exempt), or a
+  pick on Final 3 once one alliance has won Final 1 and Final 2 (it won't be played) - or
   `{ "error": "team_limit_reached" }` - a player who already made 3 teams
 - **409:** `{ "error": "stale_state", "updatedAt": <current> }` - someone else saved
   since `updatedAt` was read. Reload the state, re-apply your change, retry.
