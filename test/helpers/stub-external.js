@@ -48,6 +48,24 @@ function demoPlayoffs() {
   return out;
 }
 
+// Finals fixtures. "2099finals": the same alliance won Final 1 (as red) and Final 2
+// (as blue - TBA doesn't promise colours stay put), so Final 3 is never played.
+// "2099finals2": Final 1 and Final 2 went to different alliances; Final 3 is on.
+function finalsMatches(decided) {
+  const t = nowSec();
+  const A = ["frc254", "frc1678", "frc118"];
+  const B = ["frc971", "frc2056", "frc1114"];
+  const fin = (m, red, blue, redScore, blueScore, time) => ({
+    key: `2099finals${decided ? "" : "2"}_f1m${m}`, comp_level: "f", set_number: 1, match_number: m, time, predicted_time: time,
+    alliances: { red: { score: redScore, team_keys: red }, blue: { score: blueScore, team_keys: blue } }
+  });
+  return [
+    fin(1, A, B, 120, 100, t - 3600),
+    decided ? fin(2, B, A, 90, 130, t - 1800) : fin(2, A, B, 80, 140, t - 1800),
+    fin(3, A, B, -1, -1, t + 3600)
+  ];
+}
+
 // Fixture event "2099locks" for the lock rules: qm1 played; qm2 has no time but
 // qm1 has a result, so it's closed; qm3 has no time and qm2 has no result, so it's
 // open; qm4 is scheduled far ahead but TBA says it started (actual_time).
@@ -80,6 +98,8 @@ global.fetch = async (url, opts) => {
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (path === "/event/2099test/matches") return json(fixtureMatches());
   if (path === "/event/2099locks/matches") return json(lockRuleMatches());
+  if (path === "/event/2099finals/matches") return json(finalsMatches(true));
+  if (path === "/event/2099finals2/matches") return json(finalsMatches(false));
   if (path === "/event/2099demo/matches") return json(demoQuals());
   if (path === "/event/2099playoffs/matches") return json(demoPlayoffs());
   if (/^\/events\/\d{4}\/simple$/.test(path)) {
@@ -92,7 +112,8 @@ global.fetch = async (url, opts) => {
       ev("2099demo", "Silicon Valley Regional", "CA"),
       ev("2099playoffs", "Einstein Field Playoffs", "TX"),
       dated("2099soon", "Next Week Regional", 6),
-      dated("2099later", "Next Month Regional", 30)
+      dated("2099later", "Next Month Regional", 30),
+      ev("2099finals", "Finals Showdown", "MI")
     ]);
   }
   return json({ Error: "not found" }, 404);

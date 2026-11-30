@@ -43,6 +43,25 @@ function changedKeys(prev, next) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
 }
 
+// Who won a match, as the winning alliance's teams (so it doesn't matter which
+// colour they had), or the colour when TBA lists no teams. null if not decided.
+function winningAlliance(match) {
+  const red = match?.alliances?.red?.score ?? -1;
+  const blue = match?.alliances?.blue?.score ?? -1;
+  if (red < 0 || blue < 0 || red === blue) return null;
+  const color = red > blue ? "red" : "blue";
+  const teams = [...(match.alliances[color].team_keys || [])].sort();
+  return teams.length ? teams.join(",") : color;
+}
+
+// Finals are best of three: once the same alliance has won Final 1 and Final 2,
+// Final 3 is never played. Keep in sync with gamesNotNeeded in public/js/scoring.js.
+function gamesNotNeeded(matches) {
+  const f1 = winningAlliance(findGameMatch(matches, "f1"));
+  const f2 = winningAlliance(findGameMatch(matches, "f2"));
+  return new Set(f1 && f1 === f2 ? ["f3"] : []);
+}
+
 const hasResult = (match) => (match?.alliances?.red?.score ?? -1) >= 0 && (match?.alliances?.blue?.score ?? -1) >= 0;
 
 // Event order: qualifications, then each playoff level, by set then match number.
@@ -88,7 +107,7 @@ async function checkPredictionLocks(prevState, nextState, user, { getMatches, no
     for (const key of changedKeys(own(prevState, domain), own(nextState, domain))) {
       const m = BRACKET_KEY_RE.exec(key);
       if (!m) return fail(400, "invalid_bracket_key", key);
-      changes.push({ eventKey: m[1], gameId: m[2], label: key });
+      changes.push({ eventKey: m[1], gameId: m[2], label: key, removed: !Object.prototype.hasOwnProperty.call(own(nextState, domain) || {}, key) });
     }
   }
   if (!changes.length) return { ok: true };
@@ -109,6 +128,8 @@ async function checkPredictionLocks(prevState, nextState, user, { getMatches, no
   const previousByEvent = Object.fromEntries(Object.entries(matchesByEvent).map(([key, matches]) => [key, previousMatchMap(matches)]));
   for (const change of changes) {
     const matches = matchesByEvent[change.eventKey];
+    // A game that won't be played can't be picked (clearing an old pick is fine).
+    if (change.gameId && !change.removed && gamesNotNeeded(matches).has(change.gameId)) return fail(403, "prediction_locked", change.label);
     const match = change.matchKey
       ? matches.find((m) => m.key === change.matchKey)
       : findGameMatch(matches, change.gameId);
@@ -123,4 +144,4 @@ async function checkPredictionLocks(prevState, nextState, user, { getMatches, no
   return { ok: true };
 }
 
-module.exports = { checkPredictionLocks, isClosed, previousMatchMap, hasResult, gameIdForMatch, findGameMatch, LOCK_WINDOW_MS, MATCH_KEY_RE, BRACKET_KEY_RE };
+module.exports = { checkPredictionLocks, isClosed, previousMatchMap, hasResult, gamesNotNeeded, winningAlliance, gameIdForMatch, findGameMatch, LOCK_WINDOW_MS, MATCH_KEY_RE, BRACKET_KEY_RE };
