@@ -71,17 +71,26 @@ Fetch the shared-state document.
 - **Query:** `since=<updatedAt>` (optional). If that is still the current
   version the answer is just `{ "unchanged": true, "updatedAt": N }`. Add
   `delta=1&admin=<0|1>` (the role your copy was built for) to get only what changed
-  since then - what the browser's 30-second poll sends.
+  since then - what the browser's 30-second poll sends, along with `v=2` (it
+  understands `deep` changes; without it they arrive as whole entries) and
+  `locks=<lockStamp>` (the lock stamp of its copy, see below).
 - **200:** one of
-  - `{ "payload": { ...shared state, see docs/ARCHITECTURE.md#data-model... }, "updatedAt": 1234567890, "isGlobalAdmin": false }`
-  - `{ "unchanged": true, "updatedAt": 1234567890 }`
-  - `{ "patch": { ...see PATCH below... }, "since": 1234567000, "updatedAt": 1234567890, "isGlobalAdmin": false }` -
+  - `{ "payload": { ...shared state, see docs/ARCHITECTURE.md#data-model... }, "updatedAt": 1234567890, "isGlobalAdmin": false, "lockStamp": "3f2a9c1d0b7e" }`
+  - `{ "unchanged": true, "updatedAt": 1234567890, "lockStamp": "3f2a9c1d0b7e" }`
+  - `{ "patch": { ...see PATCH below... }, "since": 1234567000, "updatedAt": 1234567890, "isGlobalAdmin": false, "lockStamp": "..." }` -
     apply it to your copy at version `since`. You get the whole document instead if
-    `since` is too old (or from before a server restart) or your role changed.
+    `since` is too old (or from before a server restart), your role changed, or the
+    server no longer knows your lock stamp.
 
-For anyone who isn't a global admin, `feedback`, `globalAdminIds` and
-`globalAdminEmails` come back empty, and `teamInviteCodes` only holds the codes of
-teams they administer or belong to.
+For anyone who isn't a global admin:
+
+- `feedback`, `globalAdminIds` and `globalAdminEmails` come back empty, and
+  `teamInviteCodes` only holds the codes of teams they administer or belong to.
+- **Other players' picks are private until their match locks.** `predictionsByProfile`,
+  `bracketPicksByProfile` and `bracketScoreByProfile` hold your own picks, and other
+  players' picks only on matches (or bracket games) that have locked. `lockStamp` names
+  that set; send it back as `locks` and the next poll adds the picks that became
+  visible since, even if nothing was saved in between.
 
 ## `PATCH /api/state`
 
@@ -90,10 +99,12 @@ does for every pick. Same checks, limits and errors as `PUT` below.
 
 - **Body:** `{ "patch": { ... }, "updatedAt": <the updatedAt your copy is at> }`, where
   each changed domain is either `{ "set": { "<key>": <value> }, "unset": ["<key>"] }`
-  (object domains such as `predictionsByProfile`) or `{ "value": <whole value> }`
-  (arrays and booleans). Example - one pick:
-  `{ "patch": { "predictionsByProfile": { "set": { "<your sub>": { "2026casj_qm12": { "winner": "red", "score": 85 } } } } }, "updatedAt": 1234567890 }`
-  (a domain key's value is replaced whole, so send all of your own predictions).
+  (object domains such as `profiles`; a key's value is replaced whole) or
+  `{ "value": <whole value> }` (arrays and booleans). The pick domains
+  (`predictionsByProfile`, `bracketPicksByProfile`, `bracketScoreByProfile`) can also
+  change single picks inside a player's map with `deep`. Example - one pick:
+  `{ "patch": { "predictionsByProfile": { "deep": { "<your sub>": { "set": { "2026casj_qm12": { "winner": "red", "score": 85 } } } } } }, "updatedAt": 1234567890 }`
+- **Max body:** 256 KB for players, 8 MB for site admins (**413** `payload_too_large`).
 - **200:** `{ "ok": true, "updatedAt": N }` (unchanged `updatedAt` if nothing actually changed)
 - **400:** `invalid_patch` (unknown domain, malformed entry, or a `__proto__`-style key)
 
@@ -107,18 +118,29 @@ outside what the requester is allowed to touch - see
 
 - **Auth:** Yes
 - **Rate limit:** `write` limiter
-- **Body:** `{ "payload": { ...full shared state... }, "updatedAt": <the updatedAt you last read> }` (max 8 MB)
+- **Body:** `{ "payload": { ...full shared state... }, "updatedAt": <the updatedAt you last read> }`
+  (max 8 MB for site admins, 256 KB for players)
 - **200:** `{ "ok": true, "updatedAt": 1234567891 }`
-- **400:** `missing_updated_at`, `invalid_payload` (`detail` says what, e.g.
-  `duplicate_team_code`), or a bad prediction/bracket key (`invalid_prediction_key`,
-  `invalid_bracket_key`, `unknown_match`, `unknown_event`, `too_many_events`)
+- **400:** `missing_updated_at`, `invalid_payload` (`detail` says what - e.g.
+  `prediction_winner:<key>`, `entry_too_large:<domain>`; a team-code clash gives a bare
+  `invalid_payload` with no detail, so an error never confirms a code exists), or a
+  bad prediction/bracket key (`invalid_prediction_key`, `invalid_bracket_key`,
+  `unknown_match`, `unknown_event`, `too_many_events`)
+- **Shapes and sizes** (only entries the write adds or changes are checked, so older
+  data keeps saving): a prediction is `{ winner: "red"|"blue", score: 0-999 }` (either
+  may be left out, not both); a profile is `{ name, teamNumber }`; unknown fields on a
+  changed entry are dropped. One entry (e.g. one player's picks) may be up to 200 KB
+  and the whole document up to 16 MB; something already over that may shrink but not
+  grow (**413** `state_too_large` for the whole document).
 - **401:** signed out (no/expired session) - sign in again
 - **403:** `{ "error": "forbidden_state_change", "detail": "<domain>:<key>:<reason>" }` -
   the write touched something the caller isn't allowed to change (joining a team
   by writing it gives `profileTeams:<id>:join_requires_code`) - or
   `{ "error": "prediction_locked", "detail": "<match key>" }` - a prediction or
-  bracket pick for a match that has been played or is within 10 minutes of
-  starting (checked against live TBA data; global admins are exempt)
+  bracket pick for a match that has been played, has started (TBA's `actual_time`),
+  is within 10 minutes of its start time, or has no time and the match before it
+  has a result (checked against live TBA data; global admins are exempt) - or
+  `{ "error": "team_limit_reached" }` - a player who already made 3 teams
 - **409:** `{ "error": "stale_state", "updatedAt": <current> }` - someone else saved
   since `updatedAt` was read. Reload the state, re-apply your change, retry.
 - **503:** `lock_check_unavailable` - TBA couldn't be reached to verify match
@@ -133,10 +155,22 @@ document).
 
 - `POST /api/teams/preview` - body `{ "code": "K7QM2" }`; **200** `{ "ok", "teamId", "name" }`
   shows which team a code is for (used by invite links), **404** `invalid_code`.
-- `POST /api/teams/join` - same body; puts the caller on that team. **200**
-  `{ "ok", "teamId", "name", "updatedAt" }`, **404** `invalid_code`.
+- `POST /api/teams/join` - same body; puts the caller on that team (and drops their
+  admin role on any team they leave). **200** `{ "ok", "teamId", "name", "updatedAt" }`,
+  **404** `invalid_code`.
+- `POST /api/teams/:teamId/code` - a new code for a team; its admins and site admins
+  only. **200** `{ "ok", "code", "updatedAt" }`, **403** `not_team_admin`, **404** `not_found`.
 
 **Auth:** Yes. **Rate limit:** `code` limiter (20 a minute) so codes can't be guessed.
+
+- `POST /api/teams` - body `{ "name": "Team 254" }` (1-100 characters); creates the
+  team with a code made by the server, makes the caller its admin and puts them on it.
+  A player can make at most 3 teams (**403** `team_limit_reached`); a site admin can
+  send `"join": false` to make a team for others. **200** `{ "ok", "teamId", "name", "code", "updatedAt" }`,
+  **400** `invalid_team_name`. Rate limit: `write` limiter.
+
+Codes are always made by the server. A code sent in a document write (tabs from
+before these endpoints) is replaced with a fresh server-made one.
 
 ## Admin
 
