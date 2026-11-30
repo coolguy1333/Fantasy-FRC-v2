@@ -166,7 +166,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- the setup code, through the UI, on a site with no admins configured
   const s2 = await startServer({ GLOBAL_ADMIN_EMAILS: "" });
-  const code = /Admin setup code: ([A-Z0-9-]+)/.exec(s2.log())[1];
+  const code = (await s2.waitForLog(/Admin setup code: ([A-Z0-9-]+)/))[1];
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
   const ctx = await browser.newContext();
   await ctx.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: "window.google={accounts:{id:{initialize:(o)=>{window.__cb=o.callback},renderButton(){},prompt(){},disableAutoSelect(){}}}};" }));
