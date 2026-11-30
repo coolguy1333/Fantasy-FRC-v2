@@ -142,6 +142,19 @@ export function findGameMatch(matches, gameId) {
   return found;
 }
 
+// The match played just before each one at its event: qualifications, then each
+// playoff level, by set then match number (practice matches aren't in the chain).
+// Mirrors previousMatchMap in server/state/locks.js.
+const LEVEL_ORDER = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
+export function previousMatchMap(matches) {
+  const ordered = (matches || [])
+    .filter((m) => m && Object.prototype.hasOwnProperty.call(LEVEL_ORDER, m.comp_level))
+    .sort((a, b) => LEVEL_ORDER[a.comp_level] - LEVEL_ORDER[b.comp_level] || (setNumberOf(a) ?? 0) - (setNumberOf(b) ?? 0) || (a.match_number ?? 0) - (b.match_number ?? 0));
+  const previous = new Map();
+  ordered.forEach((m, i) => previous.set(m.key, i ? ordered[i - 1] : null));
+  return previous;
+}
+
 export const hasPlayoffs = (matches) => matches.some((m) => gameIdForMatch(m) !== null);
 
 export function scoreBracket(matches, picksByGame = {}, scoresByGame = {}) {

@@ -48,6 +48,19 @@ function demoPlayoffs() {
   return out;
 }
 
+// Fixture event "2099locks" for the lock rules: qm1 played; qm2 has no time but
+// qm1 has a result, so it's closed; qm3 has no time and qm2 has no result, so it's
+// open; qm4 is scheduled far ahead but TBA says it started (actual_time).
+function lockRuleMatches() {
+  const t = nowSec();
+  return [
+    match("2099locks_qm1", "qm", 1, t - 3600, 80, 60),
+    { ...match("2099locks_qm2", "qm", 2, null, -1, -1), time: null, predicted_time: null },
+    { ...match("2099locks_qm3", "qm", 3, null, -1, -1), time: null, predicted_time: null },
+    { ...match("2099locks_qm4", "qm", 4, t + 7200, -1, -1), actual_time: t - 60 }
+  ];
+}
+
 // Fixture event "2099test": one played, one locked-by-window, one open, one far in the future.
 function fixtureMatches() {
   const t = nowSec();
@@ -66,6 +79,7 @@ global.fetch = async (url, opts) => {
   const path = u.replace("https://www.thebluealliance.com/api/v3", "");
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (path === "/event/2099test/matches") return json(fixtureMatches());
+  if (path === "/event/2099locks/matches") return json(lockRuleMatches());
   if (path === "/event/2099demo/matches") return json(demoQuals());
   if (path === "/event/2099playoffs/matches") return json(demoPlayoffs());
   if (/^\/events\/\d{4}\/simple$/.test(path)) {

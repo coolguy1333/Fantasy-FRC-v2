@@ -133,6 +133,17 @@ test("predictions lock server-side", async () => {
   assert.equal((await predict(boss, "2099test_qm1")).status, 200);
 });
 
+test("matches lock once TBA says they started, and untimed ones once the one before has a result", async () => {
+  const predict = (key) => save(alice, (p) => { p.predictionsByProfile.alice = { ...(p.predictionsByProfile.alice || {}), [key]: { winner: "red" } }; });
+  // qm1 played; qm2 has no time but qm1 has a result; qm3 has no time and qm2 has no
+  // result; qm4 is scheduled 2h out but has an actual_time.
+  assert.equal((await predict("2099locks_qm2")).status, 403, "untimed, previous match finished");
+  assert.equal((await predict("2099locks_qm3")).status, 200, "untimed, previous match not finished");
+  const started = await predict("2099locks_qm4");
+  assert.equal(started.status, 403, "TBA reports it started");
+  assert.equal(started.json.error, "prediction_locked");
+});
+
 test("bracket picks are per event and lock with their match", async () => {
   const pick = (key) => save(alice, (p) => { p.bracketPicksByProfile.alice = { ...(p.bracketPicksByProfile.alice || {}), [key]: "red" }; });
   assert.equal((await pick("2099test:u1")).status, 200); // bracket not in TBA yet: allowed

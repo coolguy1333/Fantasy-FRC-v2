@@ -43,17 +43,34 @@ function changedKeys(prev, next) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
 }
 
-// Same rule as the client (public/js/ui.js isLocked): closed once the match has
-// been played or is within the lock window of its (predicted) start time. A global
-// admin can override that per match ("open" for a match running late, "locked" to
-// close one early); a played match is always closed.
-function isClosed(match, now, override) {
-  const score = (alliance) => match.alliances?.[alliance]?.score ?? -1;
-  if (score("red") >= 0 && score("blue") >= 0) return true;
+const hasResult = (match) => (match?.alliances?.red?.score ?? -1) >= 0 && (match?.alliances?.blue?.score ?? -1) >= 0;
+
+// Event order: qualifications, then each playoff level, by set then match number.
+// Practice matches aren't part of it. Keep in sync with previousMatchMap in
+// public/js/scoring.js (test/bracket-map.test.js checks they agree).
+const LEVEL_ORDER = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
+function previousMatchMap(matches) {
+  const ordered = (matches || [])
+    .filter((m) => m && Object.prototype.hasOwnProperty.call(LEVEL_ORDER, m.comp_level))
+    .sort((a, b) => LEVEL_ORDER[a.comp_level] - LEVEL_ORDER[b.comp_level] || (setNumberOf(a) ?? 0) - (setNumberOf(b) ?? 0) || (a.match_number ?? 0) - (b.match_number ?? 0));
+  const previous = new Map();
+  ordered.forEach((m, i) => previous.set(m.key, i ? ordered[i - 1] : null));
+  return previous;
+}
+
+// Same rule as the client (public/js/ui.js isLocked). Closed once the match has
+// been played or has started (TBA's actual_time), or is within the lock window of
+// its (predicted) start time. A match with no time at all closes once the match
+// before it has a result - it could start any minute. A global admin can override
+// an unstarted match ("open" for one running late, "locked" to close one early).
+function isClosed(match, now, override, previous) {
+  if (hasResult(match)) return true;
   if (override === "locked") return true;
+  if (match.actual_time) return true;
   if (override === "open") return false;
   const startSec = match.predicted_time || match.time;
-  return Boolean(startSec) && now >= startSec * 1000 - LOCK_WINDOW_MS;
+  if (startSec) return now >= startSec * 1000 - LOCK_WINDOW_MS;
+  return hasResult(previous);
 }
 
 const fail = (status, error, detail) => ({ ok: false, status, error, detail });
@@ -89,6 +106,7 @@ async function checkPredictionLocks(prevState, nextState, user, { getMatches, no
     }
   }
 
+  const previousByEvent = Object.fromEntries(Object.entries(matchesByEvent).map(([key, matches]) => [key, previousMatchMap(matches)]));
   for (const change of changes) {
     const matches = matchesByEvent[change.eventKey];
     const match = change.matchKey
@@ -100,9 +118,9 @@ async function checkPredictionLocks(prevState, nextState, user, { getMatches, no
       continue;
     }
     const override = prevState.adminByEvent?.[change.eventKey]?.locks?.[match.key];
-    if (isClosed(match, now, override)) return fail(403, "prediction_locked", change.label);
+    if (isClosed(match, now, override, previousByEvent[change.eventKey].get(match.key))) return fail(403, "prediction_locked", change.label);
   }
   return { ok: true };
 }
 
-module.exports = { checkPredictionLocks, isClosed, gameIdForMatch, findGameMatch, LOCK_WINDOW_MS };
+module.exports = { checkPredictionLocks, isClosed, previousMatchMap, hasResult, gameIdForMatch, findGameMatch, LOCK_WINDOW_MS, MATCH_KEY_RE, BRACKET_KEY_RE };
