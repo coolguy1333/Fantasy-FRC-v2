@@ -48,14 +48,23 @@ export const api = {
   // With `since`, the server answers { unchanged: true } if that is still the current version,
   // or - with delta - { patch } holding just what changed since then. `admin` is the role
   // our copy was built for; if it changed, the server sends the whole document instead.
-  getState: (since, { delta = false, admin = false } = {}) =>
-    request(since === undefined ? "/api/state" : `/api/state?since=${encodeURIComponent(since)}${delta ? `&delta=1&admin=${admin ? 1 : 0}` : ""}`),
+  // `locks` is the lock stamp of our copy (which picks on locked matches we've been
+  // shown); v=2 says we understand nested ("deep") changes.
+  getState: (since, { delta = false, admin = false, locks = "" } = {}) =>
+    request(
+      since === undefined
+        ? "/api/state"
+        : `/api/state?since=${encodeURIComponent(since)}${delta ? `&delta=1&admin=${admin ? 1 : 0}&v=2${locks ? `&locks=${encodeURIComponent(locks)}` : ""}` : ""}`
+    ),
   // updatedAt is the version this was based on; the server answers 409 if it moved on.
   putState: (payload, updatedAt) => request("/api/state", { method: "PUT", body: JSON.stringify({ payload, updatedAt }) }),
   patchState: (patch, updatedAt) => request("/api/state", { method: "PATCH", body: JSON.stringify({ patch, updatedAt }) }),
   // Team codes are checked by the server: preview shows which team a code is for, join does it.
   previewTeam: (code) => request("/api/teams/preview", { method: "POST", body: JSON.stringify({ code }) }),
   joinTeam: (code) => request("/api/teams/join", { method: "POST", body: JSON.stringify({ code }) }),
+  // Team codes are made by the server. join: false (site admins only) makes a team for others.
+  createTeam: (name, { join = true } = {}) => request("/api/teams", { method: "POST", body: JSON.stringify({ name, join }) }),
+  newTeamCode: (teamId) => request(`/api/teams/${encodeURIComponent(teamId)}/code`, { method: "POST" }),
   // Global admin tools.
   claimAdmin: (code) => request("/api/admin/claim", { method: "POST", body: JSON.stringify({ code }) }),
   adminAccounts: () => request("/api/admin/accounts"),

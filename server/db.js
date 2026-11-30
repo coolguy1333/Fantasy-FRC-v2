@@ -84,17 +84,27 @@ function peekState() {
   return peek();
 }
 
-// Recent writes as patches, so a poll can get just what changed since its version.
+// Recent writes as small diffs (one pick is one entry inside a player's map), so a
+// poll can get just what changed since its version. A write whose diff is big
+// (an admin restore, say) is logged as a gap: anyone polling across it gets the
+// whole document. The log is bounded by count and by total size.
 const CHANGE_LOG_SIZE = 500;
+const MAX_LOGGED_PATCH_BYTES = 64 * 1024;
+const MAX_LOG_BYTES = 4 * 1024 * 1024;
 const changeLog = [];
+let changeLogBytes = 0;
 
 function writeState(state, prevUpdatedAt) {
   const before = peek();
   const updatedAt = Math.max(Date.now(), Number(prevUpdatedAt || 0) + 1, before.updatedAt + 1);
   upsertStateStmt.run({ id: STATE_ID, payload: JSON.stringify(state), updatedAt });
   const saved = structuredClone(state);
-  changeLog.push({ from: before.updatedAt, to: updatedAt, patch: diffState(before.state, saved) });
-  if (changeLog.length > CHANGE_LOG_SIZE) changeLog.shift();
+  const patch = diffState(before.state, saved);
+  const bytes = Buffer.byteLength(JSON.stringify(patch));
+  const small = bytes <= MAX_LOGGED_PATCH_BYTES;
+  changeLog.push({ from: before.updatedAt, to: updatedAt, patch: small ? patch : null, bytes: small ? bytes : 0 });
+  changeLogBytes += small ? bytes : 0;
+  while (changeLog.length > CHANGE_LOG_SIZE || changeLogBytes > MAX_LOG_BYTES) changeLogBytes -= changeLog.shift().bytes;
   current = { state: saved, updatedAt };
   return updatedAt;
 }
@@ -109,6 +119,7 @@ function changesSince(since) {
   const entries = changeLog.slice(start);
   for (let i = 1; i < entries.length; i += 1) if (entries[i].from !== entries[i - 1].to) return null;
   if (entries[entries.length - 1].to !== updatedAt) return null;
+  if (entries.some((entry) => !entry.patch)) return null;
   return mergePatches(entries.map((entry) => entry.patch));
 }
 
@@ -122,4 +133,7 @@ function integrityCheck() {
   }
 }
 
-module.exports = { db, readState, peekState, writeState, changesSince, integrityCheck };
+// For tests and diagnostics: how much the change log holds.
+const changeLogStats = () => ({ entries: changeLog.length, bytes: changeLogBytes, gaps: changeLog.filter((e) => !e.patch).length });
+
+module.exports = { db, readState, peekState, writeState, changesSince, changeLogStats, integrityCheck };

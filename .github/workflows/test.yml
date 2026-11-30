@@ -42,9 +42,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t fantasyfrc .
+      # No PORT given: the image must listen on the port it EXPOSEs.
       - name: Container starts and answers its health check
         run: |
-          docker run -d --name ffrc -p 8080:8080 -e PORT=8080 -e DATA_DIR=/data fantasyfrc
+          docker run -d --name ffrc -p 8080:8080 -e DATA_DIR=/data fantasyfrc
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/api/health && exit 0; sleep 1; done
           docker logs ffrc
           exit 1

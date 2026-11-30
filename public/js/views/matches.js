@@ -191,8 +191,12 @@ function setPrediction(matchKey, patch) {
   store.mutate((state) => {
     const profileId = store.profileId;
     state.predictionsByProfile[profileId] = state.predictionsByProfile[profileId] || {};
-    const existing = state.predictionsByProfile[profileId][matchKey] || {};
-    state.predictionsByProfile[profileId][matchKey] = { ...existing, ...patch, predictedAt: Date.now() };
+    // A pick is only { winner, score } (the server keeps nothing else); clearing
+    // the score of a pick with no winner removes it.
+    const { winner, score } = { ...(state.predictionsByProfile[profileId][matchKey] || {}), ...patch };
+    const next = { ...(winner ? { winner } : {}), ...(typeof score === "number" ? { score } : {}) };
+    if (Object.keys(next).length) state.predictionsByProfile[profileId][matchKey] = next;
+    else delete state.predictionsByProfile[profileId][matchKey];
   });
 }
 
@@ -230,6 +234,7 @@ function matchCard(match, ctx) {
   if (played) status = chip("Final", "muted");
   else if (locked && override === "locked") status = chip("Locked by an admin", "locked");
   else if (!locked && override === "open") status = chip("Kept open by an admin", "open");
+  else if (locked && match.actual_time) status = chip("Locked · in progress", "locked");
   else if (locked && start) status = el("span", { class: "chip chip-locked", "data-start-at": String(start) }, startChipText(start, now));
   else if (locked) status = chip("Locked", "locked");
   else if (start && !practice) status = el("span", { class: "chip chip-open", "data-lock-at": String(start - LOCK_WINDOW_MS) }, lockChipText(start - LOCK_WINDOW_MS, now));

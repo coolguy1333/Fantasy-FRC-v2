@@ -93,7 +93,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click(".modal-card button:has-text('Save')");
   await wait(800);
   const dee3 = (await state()).predictionsByProfile.dee["2099demo_qm3"];
-  check("admin can fix a pick on a finished match", dee3.winner === "blue" && dee3.editedByAdmin === true);
+  check("admin can fix a pick on a finished match", dee3.winner === "blue" && Object.keys(dee3).every((k) => k === "winner" || k === "score"), JSON.stringify(dee3));
 
   // ---- feedback
   await section("Feedback");
@@ -166,7 +166,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- the setup code, through the UI, on a site with no admins configured
   const s2 = await startServer({ GLOBAL_ADMIN_EMAILS: "" });
-  const code = /Admin setup code: ([A-Z0-9-]+)/.exec(s2.log())[1];
+  const code = (await s2.waitForLog(/Admin setup code: ([A-Z0-9-]+)/))[1];
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
   const ctx = await browser.newContext();
   await ctx.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: "window.google={accounts:{id:{initialize:(o)=>{window.__cb=o.callback},renderButton(){},prompt(){},disableAutoSelect(){}}}};" }));

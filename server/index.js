@@ -14,10 +14,9 @@ const app = express();
 
 // "true" would tell Express to trust an unlimited chain of proxies, which
 // lets a client bypass IP-based rate limiting by prepending fake hops to
-// X-Forwarded-For (see ERR_ERL_PERMISSIVE_TRUST_PROXY). There is exactly one
-// reverse proxy in front of this app when TRUST_PROXY is on, so trust just
-// that one hop.
-app.set("trust proxy", config.trustProxy ? 1 : false);
+// X-Forwarded-For (see ERR_ERL_PERMISSIVE_TRUST_PROXY). When TRUST_PROXY is on,
+// trust exactly the TRUST_PROXY_HOPS proxies in front of the app (default 1).
+app.set("trust proxy", config.trustProxy ? config.trustProxyHops : false);
 app.disable("x-powered-by");
 
 app.use(compression());

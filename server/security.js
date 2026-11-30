@@ -2,8 +2,19 @@ const rateLimit = require("express-rate-limit");
 const config = require("./config");
 const { readSessionId } = require("./sessions");
 
+// Whose request is it, for rate limiting: the visitor's IP. With TRUST_CLOUDFLARE
+// that's Cloudflare's CF-Connecting-IP header; otherwise Express's req.ip (which
+// honours TRUST_PROXY / TRUST_PROXY_HOPS).
+function clientKey(req) {
+  if (config.trustCloudflare) {
+    const ip = String(req.headers["cf-connecting-ip"] || "").trim();
+    if (ip && ip.length <= 64) return ip;
+  }
+  return req.ip;
+}
+
 function makeLimiter(max) {
-  return rateLimit({ windowMs: 60 * 1000, max, standardHeaders: true, legacyHeaders: false });
+  return rateLimit({ windowMs: 60 * 1000, max, standardHeaders: true, legacyHeaders: false, keyGenerator: clientKey });
 }
 
 const limiters = {
@@ -86,4 +97,4 @@ function requireSameOrigin(req, res, next) {
   res.status(403).json({ error: "cross_origin_request_denied" });
 }
 
-module.exports = { limiters, securityHeaders, enforceTransport, enforceLocalApiOnly, requireSameOrigin };
+module.exports = { clientKey, limiters, securityHeaders, enforceTransport, enforceLocalApiOnly, requireSameOrigin };

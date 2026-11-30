@@ -52,7 +52,9 @@ async function offer(found, count) {
   }
   const me = store.profileId;
   await store.mutate((state) => {
-    state.predictionsByProfile[me] = { ...(state.predictionsByProfile[me] || {}), ...Object.fromEntries(found.predictions) };
+    // Guest picks may carry older fields; an account's pick is only { winner, score }.
+    const clean = found.predictions.map(([key, p]) => [key, { winner: p.winner, ...(typeof p.score === "number" ? { score: p.score } : {}) }]);
+    state.predictionsByProfile[me] = { ...(state.predictionsByProfile[me] || {}), ...Object.fromEntries(clean) };
     state.bracketPicksByProfile[me] = { ...(state.bracketPicksByProfile[me] || {}), ...Object.fromEntries(found.bracketPicks) };
     state.bracketScoreByProfile[me] = { ...(state.bracketScoreByProfile[me] || {}), ...Object.fromEntries(found.bracketScores) };
   });

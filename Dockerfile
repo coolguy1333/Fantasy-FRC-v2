@@ -11,6 +11,9 @@ RUN npm ci --omit=dev
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# Listen where EXPOSE says (the app's own default is 3000). A platform that sets
+# PORT itself still wins.
+ENV PORT=8080
 COPY --from=builder /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
