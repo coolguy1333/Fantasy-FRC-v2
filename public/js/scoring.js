@@ -157,13 +157,32 @@ export function previousMatchMap(matches) {
 
 export const hasPlayoffs = (matches) => matches.some((m) => gameIdForMatch(m) !== null);
 
+// Who won a match, as the winning alliance's teams (so it doesn't matter which
+// colour they had), or the colour when TBA lists no teams. null if not decided.
+function winningAlliance(match) {
+  const winner = matchWinner(match);
+  if (!winner || winner === "tie") return null;
+  const teams = [...(match.alliances[winner].team_keys || [])].sort();
+  return teams.length ? teams.join(",") : winner;
+}
+
+// Finals are best of three: once the same alliance has won Final 1 and Final 2,
+// Final 3 is never played - no pick, no points. Mirrors server/state/locks.js.
+export function gamesNotNeeded(matches) {
+  const f1 = winningAlliance(findGameMatch(matches, "f1"));
+  const f2 = winningAlliance(findGameMatch(matches, "f2"));
+  return new Set(f1 && f1 === f2 ? ["f3"] : []);
+}
+
 export function scoreBracket(matches, picksByGame = {}, scoresByGame = {}) {
   let points = 0;
   let correctPicks = 0;
   let gradedGames = 0;
   const byGame = {};
+  const notNeeded = gamesNotNeeded(matches);
 
   for (const { id: gameId } of BRACKET_GAMES) {
+    if (notNeeded.has(gameId)) continue; // never played, never worth anything
     const match = findGameMatch(matches, gameId);
     if (!match) continue;
     const winner = matchWinner(match);

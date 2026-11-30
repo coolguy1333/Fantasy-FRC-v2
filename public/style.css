@@ -216,6 +216,7 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 .match-row, .bracket-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
 .match-row.state-locked, .bracket-card.state-locked { border-style: dashed; }
 .bracket-card.state-tbd { opacity: 0.85; }
+.bracket-card.state-not-needed { opacity: 0.7; }
 .match-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 .match-label { font-weight: 700; color: var(--text); font-size: 15px; }
 .show-more { margin-top: 10px; }
