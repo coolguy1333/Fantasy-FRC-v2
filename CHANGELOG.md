@@ -1,0 +1,15 @@
+# Changelog
+
+## [2.2.1](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.0...v2.2.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* data limits, private picks until lock, lock rules, server team codes, proxy IPs ([27f410f](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/27f410f19c0346cf21bdd2b12b1187768a765ce6))
+* hide other players' picks on matches that haven't locked ([40ed326](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/40ed3268952d4143d1e64753ca17b9b0f1af2213))
+* limit saved data's size and shape, keep picks private until lock ([40ed326](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/40ed3268952d4143d1e64753ca17b9b0f1af2213))
+* lock matches that have started or are next up with no time ([4c34a3f](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/4c34a3f1edaa01189b0a5b426108e14de850cb29))
+* make team codes on the server and stop confirming guessed codes ([40ed326](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/40ed3268952d4143d1e64753ca17b9b0f1af2213))
+* make the Docker image listen on the port it exposes ([90aa1ea](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/90aa1ea3cb3c4d9419d0e7552cd8497236737853))
+* rate limit by the right client IP behind more proxies or Cloudflare ([8709040](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/8709040c34846a7caecf2cff8682f919d4af5524))
+* wait for startup log lines in tests instead of racing them ([4085c94](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/4085c942f5237fda5d232e67da94f1d8403ab6ae))
