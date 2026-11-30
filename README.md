@@ -248,6 +248,25 @@ public/
                    auth, help, admin (+ admin-players, admin-teams, admin-picks, admin-common)
 ```
 
+## Client IPs and rate limits
+
+Rate limits count requests per visitor IP (IPv6 per /64 network, since one visitor
+can use any address in theirs). The app has to work out that IP from proxy headers:
+
+- **On WebManager behind a Cloudflare tunnel, change nothing.** WebManager sets
+  `TRUST_PROXY=true`. Its nginx passes `X-Forwarded-For` on unchanged (it doesn't add
+  itself), and Cloudflare appends each visitor's own IP as the last entry. With the
+  default `TRUST_PROXY_HOPS=1` the app uses that last entry, so every visitor has their
+  own limit, and a visitor can't fake it: anything they send goes before it.
+  `TRUST_CLOUDFLARE=true` would give the same answer from `CF-Connecting-IP` and is
+  also safe there, because only the tunnel can reach the app - but it isn't needed.
+- **Behind your own nginx** (`deploy/nginx.conf.example`): set `TRUST_PROXY=true`.
+  Add one to `TRUST_PROXY_HOPS` for each extra proxy that appends to `X-Forwarded-For`.
+- **Behind Cloudflare without WebManager**: `TRUST_CLOUDFLARE=true` works, but only if
+  the app can't be reached any other way - otherwise anyone could send
+  `CF-Connecting-IP` and pick their own limit.
+- **Reachable directly** (no proxy): leave all three off.
+
 ## Environment variables
 
 | Variable | Required | Default | Description |
