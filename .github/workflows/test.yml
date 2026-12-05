@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   unit:
-    runs-on: ubuntu-latest
+    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # outside code never runs in the homelab.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -27,7 +29,9 @@ jobs:
       - run: npm test
 
   browser:
-    runs-on: ubuntu-latest
+    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # outside code never runs in the homelab.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -40,11 +44,13 @@ jobs:
       # the version the tests are written against (older ones evaluate polling
       # predicates as strings, which the app's CSP rightly blocks).
       - run: npm install --no-save playwright@1.63.0
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       - run: npm run test:e2e
 
   docker:
-    runs-on: ubuntu-latest
+    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # outside code never runs in the homelab.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
