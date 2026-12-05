@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.3](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.2...v2.2.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* close team-limit and admin-list gaps, normalise TBA event keys ([3b237e4](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/3b237e44d87421d9daf83375a480c784832e8d98))
+* close team-limit and admin-list gaps, normalise TBA event keys ([f81f0b6](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/f81f0b6c06a16a429417d274641c75887e56bea3))
+
 ## [2.2.2](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.1...v2.2.2) (2026-11-30)
 
 
