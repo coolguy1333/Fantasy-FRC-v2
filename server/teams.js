@@ -31,7 +31,22 @@ const newTeamIds = (prev, next) => Object.keys(next.groups || {}).filter((id) =>
 // Applied to every document write. New teams are stamped with who made them; a
 // player may make at most MAX_TEAMS_PER_USER; and any team code a player's write
 // adds or changes is replaced with a fresh one made here.
-function applyTeamRules(prev, next, user, { admin }) {
+// A player's write can't change who made an existing team (the team limit counts by it).
+function keepCreatedBy(prev, next) {
+  let groups = null;
+  for (const [id, team] of Object.entries(next.groups || {})) {
+    const before = prev.groups?.[id];
+    if (!before || typeof before !== "object" || !team || typeof team !== "object" || team.createdBy === before.createdBy) continue;
+    const kept = { ...team };
+    if (before.createdBy === undefined) delete kept.createdBy;
+    else kept.createdBy = before.createdBy;
+    (groups ||= { ...next.groups })[id] = kept;
+  }
+  return groups ? { ...next, groups } : next;
+}
+
+function applyTeamRules(prev, incoming, user, { admin }) {
+  const next = admin ? incoming : keepCreatedBy(prev, incoming);
   const created = newTeamIds(prev, next);
   if (!created.length && !Object.keys(next.teamInviteCodes || {}).some((id) => next.teamInviteCodes[id] !== prev.teamInviteCodes?.[id])) return { ok: true, state: next };
   const out = { ...next, groups: { ...next.groups }, teamInviteCodes: { ...next.teamInviteCodes } };
