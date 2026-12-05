@@ -67,6 +67,18 @@ test("a changed entry keeps only its known fields, with the right types", async 
   assert.deepEqual((await getState(alice)).payload.eventSummaries.alice, {}, "eventSummaries has no fields yet");
 });
 
+test("a team admin's write can't change who made the team", async () => {
+  const jo = token("jo");
+  const made = await s.call("POST", "/api/teams", { tok: jo, body: { name: "Jo's" } });
+  assert.equal(made.status, 200);
+  const id = made.json.teamId;
+  const res = await patch(jo, { groups: { set: { [id]: { name: "Jo's renamed", createdBy: "someone-else" } } } });
+  assert.equal(res.status, 200);
+  const team = (await getState(boss)).payload.groups[id];
+  assert.equal(team.name, "Jo's renamed", "the rest of the edit goes through");
+  assert.equal(team.createdBy, "jo", "createdBy stays as stored, so the team still counts toward the limit");
+});
+
 test("old entries are only checked where they change", async () => {
   // Adding a pick leaves the old pick (with its legacy fields) exactly as it was.
   const old = token("old");

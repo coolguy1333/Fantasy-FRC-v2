@@ -111,15 +111,17 @@ The rules, roughly in the order they're checked (`checkAuthorization`):
 3. **Team creation** - the app creates teams with `POST /api/teams`, which makes the
    code on the server. A *new* key across `groups` + `teamAdmins` +
    `teamInviteCodes` in a document write is still allowed (tabs from before that
-   endpoint), but only if the writer makes themselves the team's *sole* admin
-   (`isNewTeamCreation` in `authorize.js`), at most one per write. Either way
+   endpoint), but only if the write adds the team's `groups` record and the writer
+   makes themselves the team's *sole* admin (`isNewTeamCreation` in `authorize.js`),
+   at most one per write. Either way
    (`server/teams.js`): a player can make at most 3 teams, the server stamps
    `createdBy`, and any code a player's write adds or changes is replaced with a
    server-made one - so a player can never choose a code, and an error can never
    confirm that a code exists.
 4. **Existing team records** - once a team exists, only its listed admins
    (`teamAdmins[teamId]`) may change its `groups`/`teamAdmins`/
-   `teamInviteCodes` entries.
+   `teamInviteCodes` entries. They may only add admins who are already on the
+   team (`profileTeams`), and a player's write never changes a team's `createdBy`.
 5. **`profileTeams`** (team membership) - a person may leave their team, or land on
    a team they run (the one they just created). They may **not** join someone
    else's team by writing the document: that goes through `POST /api/teams/join`,

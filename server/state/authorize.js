@@ -53,13 +53,24 @@ function arraysEqual(a, b) {
 }
 
 // A key is a legitimate new-team creation only if it didn't exist in any of
-// the three team-record domains before this write, and the writer is making
-// themself the team's sole admin (not adding themself to an existing team,
-// and not pre-loading other admins).
+// the three team-record domains before this write, the write adds the team's
+// record in groups (that's what the team limit counts), and the writer is
+// making themself the team's sole admin (not adding themself to an existing
+// team, and not pre-loading other admins).
 function isNewTeamCreation(prevState, nextState, teamId, user) {
   const alreadyExisted = TEAM_RECORD_DOMAINS.some((domain) => Object.prototype.hasOwnProperty.call(prevState[domain] || {}, teamId));
   if (alreadyExisted) return false;
+  if (!Object.prototype.hasOwnProperty.call(nextState.groups || {}, teamId)) return false;
   return arraysEqual(nextState.teamAdmins?.[teamId], [user.sub]);
+}
+
+// A team admin may promote only people who are already on the team, so nobody
+// is made an admin of a team they never joined.
+function addedNonMember(prevState, nextState, teamId) {
+  const before = Array.isArray(prevState.teamAdmins?.[teamId]) ? prevState.teamAdmins[teamId] : [];
+  const after = Array.isArray(nextState.teamAdmins?.[teamId]) ? nextState.teamAdmins[teamId] : [];
+  const members = prevState.profileTeams || {};
+  return after.find((sub) => !before.includes(sub) && members[sub] !== teamId);
 }
 
 const GLOBAL_ONLY_DOMAINS = ["globalAdminIds", "globalAdminEmails", "pointAdjustments", "adminByEvent", "showAllEventsInCatalog", "announcement", "siteSettings"];
@@ -87,6 +98,9 @@ function checkAuthorization(prevState, nextState, user) {
     for (const key of changed) {
       if (newTeamIds.has(key)) continue; // legitimate team creation, already validated above
       if (!adminTeams.includes(key)) return { ok: false, error: `${domain}:${key}:not_team_admin` };
+      if (domain === "teamAdmins" && addedNonMember(prevState, nextState, key) !== undefined) {
+        return { ok: false, error: `teamAdmins:${key}:not_a_member` };
+      }
     }
   }
 
