@@ -5,6 +5,10 @@ name: Conventional commits
 # follow conventional commits (fix:, feat:, feat!: ...).
 on:
   pull_request:
+    # Release PRs from release-please change only these files. GitHub doesn't run workflows for PRs a
+    # workflow's GITHUB_TOKEN opened, so those runs never got a job and showed up as failed. The release
+    # commit is still tested by the push to main. (A PR is skipped only if every file it changes is listed.)
+    paths-ignore: [".release-please-manifest.json", "CHANGELOG.md", "package.json", "package-lock.json"]
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -14,6 +18,7 @@ permissions:
 jobs:
   title:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: amannn/action-semantic-pull-request@v5
         env:
@@ -32,6 +37,7 @@ jobs:
 
   commits:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
