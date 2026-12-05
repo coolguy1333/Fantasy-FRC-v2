@@ -52,9 +52,14 @@ jobs:
     # outside code never runs in the homelab.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 30
+    # Unique per run so parallel jobs on the shared Docker daemon can't clash, and set for the
+    # whole job so the cleanup step knows them even if the build fails.
+    env:
+      FFRC_NAME: ffrc-${{ github.run_id }}-${{ github.run_attempt }}
+      FFRC_IMAGE: fantasyfrc:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: docker build -t fantasyfrc .
+      - run: docker build -t "$FFRC_IMAGE" .
       # Run it the way WebManager does (webmanager/apps.py, docs/APP_HOSTING.md):
       # read-only filesystem except /data and a small /tmp, no PORT given (the image
       # must listen on the port it EXPOSEs), and stopped with a 10 second limit.
@@ -62,9 +67,8 @@ jobs:
       # unique per run, the host port is picked by Docker, and everything is removed afterwards.
       - name: Container runs read-only, answers its health check and stops cleanly
         run: |
-          c="ffrc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          echo "FFRC_NAME=$c" >> "$GITHUB_ENV"
-          docker run -d --name "$c" --read-only --tmpfs /tmp:size=64m -v "$c-data:/data" -p 127.0.0.1::8080 -e DATA_DIR=/data -e TRUST_PROXY=true fantasyfrc
+          c="$FFRC_NAME"
+          docker run -d --name "$c" --read-only --tmpfs /tmp:size=64m -v "$c-data:/data" -p 127.0.0.1::8080 -e DATA_DIR=/data -e TRUST_PROXY=true "$FFRC_IMAGE"
           port=$(docker port "$c" 8080/tcp | head -1 | sed 's/.*://')
           ok=""
           for i in $(seq 1 30); do curl -fsS "http://127.0.0.1:$port/api/health" && ok=1 && break; sleep 1; done
@@ -75,9 +79,9 @@ jobs:
           code=$(docker inspect -f '{{.State.ExitCode}}' "$c")
           docker logs "$c"
           [ "$code" = "0" ] || { echo "exited with $code instead of stopping cleanly"; exit 1; }
-      - name: Remove the test container and volume
+      - name: Remove the test container, volume and image
         if: always()
         run: |
-          [ -n "$FFRC_NAME" ] || exit 0
           docker rm -f "$FFRC_NAME" >/dev/null 2>&1 || true
           docker volume rm "$FFRC_NAME-data" >/dev/null 2>&1 || true
+          docker rmi -f "$FFRC_IMAGE" >/dev/null 2>&1 || true
