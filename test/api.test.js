@@ -261,6 +261,30 @@ test("a player can make at most 3 teams", async () => {
   assert.equal((await s.call("POST", "/api/teams", { tok: fay, body: { name: " " } })).status, 400);
 });
 
+test("a team can't be made by writing only its admin list", async () => {
+  const gus = token("gus");
+  const res = await save(gus, (p) => { p.teamAdmins.gusGhost = ["gus"]; });
+  assert.equal(res.status, 403);
+  assert.match(res.json.detail, /not_team_admin/);
+  assert.equal((await getState(boss)).payload.teamAdmins.gusGhost, undefined);
+});
+
+test("a team admin can promote members only, not anyone they like", async () => {
+  const hal = token("hal");
+  const ivy = token("ivy");
+  const t = await createTeam(hal, "Promoters");
+  // ivy isn't on the team: she can't be made one of its admins.
+  const outsider = await save(hal, (p) => { p.teamAdmins[t.teamId] = [...p.teamAdmins[t.teamId], "ivy"]; });
+  assert.equal(outsider.status, 403);
+  assert.match(outsider.json.detail, /not_a_member/);
+  assert.deepEqual((await getState(boss)).payload.teamAdmins[t.teamId], ["hal"]);
+  // Once she joins with the code, she can.
+  assert.equal((await s.call("POST", "/api/teams/join", { tok: ivy, body: { code: t.code } })).status, 200);
+  const member = await save(hal, (p) => { p.teamAdmins[t.teamId] = [...p.teamAdmins[t.teamId], "ivy"]; });
+  assert.equal(member.status, 200);
+  assert.deepEqual((await getState(boss)).payload.teamAdmins[t.teamId], ["hal", "ivy"]);
+});
+
 test("oversized fields are rejected", async () => {
   const res = await save(alice, (p) => { p.profiles.alice = { name: "x".repeat(500) }; });
   assert.equal(res.status, 400);
@@ -274,4 +298,12 @@ test("TBA proxy validates keys and passes data through", async () => {
   assert.equal(ok.json.length, 4);
   assert.equal((await s.call("GET", "/api/tba/event/2099zzzz/matches")).status, 404);
   assert.equal((await s.call("GET", "/api/tba/events/2099/simple")).status, 200);
+});
+
+test("TBA event keys are matched without case, sharing one cache entry", async () => {
+  const lower = await s.call("GET", "/api/tba/event/2099test/matches");
+  const upper = await s.call("GET", "/api/tba/event/2099TEST/matches");
+  assert.equal(upper.status, 200, "the key is lowercased before asking TBA");
+  assert.deepEqual(upper.json, lower.json);
+  assert.equal(upper.headers.get("x-data-as-of"), lower.headers.get("x-data-as-of"), "served from the same cache entry");
 });

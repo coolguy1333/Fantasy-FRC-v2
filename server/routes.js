@@ -349,21 +349,21 @@ router.get(
   "/tba/event/:eventKey/matches",
   limiters.tba,
   validateParam(EVENT_KEY_RE, "eventKey", "invalid_event_key"),
-  tbaProxyHandler((p) => `/event/${p.eventKey}/matches`)
+  tbaProxyHandler((p) => `/event/${p.eventKey.toLowerCase()}/matches`)
 );
 
 router.get(
   "/tba/event/:eventKey/teams/simple",
   limiters.tba,
   validateParam(EVENT_KEY_RE, "eventKey", "invalid_event_key"),
-  tbaProxyHandler((p) => `/event/${p.eventKey}/teams/simple`)
+  tbaProxyHandler((p) => `/event/${p.eventKey.toLowerCase()}/teams/simple`)
 );
 
 router.get(
   "/tba/event/:eventKey/alliances",
   limiters.tba,
   validateParam(EVENT_KEY_RE, "eventKey", "invalid_event_key"),
-  tbaProxyHandler((p) => `/event/${p.eventKey}/alliances`)
+  tbaProxyHandler((p) => `/event/${p.eventKey.toLowerCase()}/alliances`)
 );
 
 router.use((_req, res) => res.status(404).json({ error: "not_found" }));
