@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.4](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.3...v2.2.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* replace personal email with routing address ([d68298c](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/d68298cb4062ea4a308d452c742e6b20da632a94))
+* replace personal email with routing address ([b3fdc54](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/b3fdc54b92360391dbe3b47d19ddc60e6374830c))
+
 ## [2.2.3](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.2...v2.2.3) (2026-12-05)
 
 
