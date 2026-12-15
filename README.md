@@ -294,4 +294,4 @@ can use any address in theirs). The app has to work out that IP from proxy heade
 ## License
 
 [PolyForm Noncommercial 1.0.0](./LICENSE): free for noncommercial use; selling it
-or using it for profit needs written permission from Lawson Fingland.
+or using it for profit needs written permission from the copyright holder.
