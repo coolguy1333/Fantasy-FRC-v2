@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.5](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.4...v2.2.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* remove owner-specific setup details ([5513d07](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/5513d073afb8bfca5d3e5fd14a5ae97429768ea3))
+* remove owner-specific setup details ([ae948d6](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/ae948d622f490a2333a736666e773b5e52f92562))
+
 ## [2.2.4](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.3...v2.2.4) (2026-12-14)
 
 
