@@ -83,7 +83,7 @@ function openPlayer(sub) {
         el("p", { class: "muted small" }, [
           account?.email || "Email not known yet - it appears after their next sign-in",
           account?.lastActiveAt ? ` · active ${ago(account.lastActiveAt)}` : "",
-          ` · ${picksCount(sub)} picks`
+          ` · ${picksCount(sub)} pick${picksCount(sub) === 1 ? "" : "s"}`
         ]),
         field("Display name", name),
         field("FRC team number", number),

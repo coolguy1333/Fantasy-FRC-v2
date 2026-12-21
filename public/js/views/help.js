@@ -1,4 +1,5 @@
 import { el } from "../ui.js";
+import { store } from "../store.js";
 import { BRACKET_GAMES, BRACKET_POINTS_BY_GAME, LOCK_WINDOW_MS, SCORE_FULL_POINT_MARGIN, SCORE_HALF_POINT_MARGIN, STREAK_BONUS, STREAK_THRESHOLD } from "../constants.js";
 
 const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`;
@@ -30,6 +31,6 @@ export function buildHowToPlay() {
       [...byPoints.entries()].map(([pts, games]) => `${games.join(", ")} = ${pts}`).join(" · "),
       "."
     ]),
-    el("p", { class: "muted small" }, "Playing as a guest keeps your picks on this device only. Sign in with Google to sync them, join a team and appear on the leaderboard.")
+    store.user ? null : el("p", { class: "muted small" }, "Playing as a guest keeps your picks on this device only. Sign in with Google to sync them, join a team and appear on the leaderboard.")
   ]);
 }
