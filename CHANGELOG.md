@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.2.6](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.5...v2.2.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* bugs, security weaknesses and layout glitches found in a full review ([8e54fe0](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/8e54fe0acc03a033960c575f95cdc8b81d777fbb))
+* close the hidden-pick guessing oracle and harden codes and feedback ([94e4548](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/94e454899834f7c0d2a5304c00c427530b889552))
+* count only picked playoff games as finished picks without changing grading ([358418a](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/358418ae7bafa4b864efc76efabfdeb630b5db74))
+* layout and spacing glitches across the site ([51626fe](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/51626fefd8c5c31ab128b2a4e043fb968bb7ed72))
+* scoring, sync and admin pick bugs found in review ([b208fe4](https://github.com/coolguy1333/Fantasy-FRC-v2/commit/b208fe4771b75fae90c1c7aeb462437c682052b3))
+
 ## [2.2.5](https://github.com/coolguy1333/Fantasy-FRC-v2/compare/v2.2.4...v2.2.5) (2026-12-15)
 
 
