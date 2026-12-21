@@ -44,9 +44,10 @@ test("a bracket score guess only counts with a winner pick, and only picked game
   const played = [game("sf1m1", "sf", 1, 1, 120, 90), game("sf2m1", "sf", 2, 1, 70, 95)];
   const noPick = scoreBracket(played, {}, { u1: 120 });
   assert.equal(noPick.points, 0, "an exact score guess without a pick earns nothing");
-  assert.equal(noPick.gradedGames, 0, "games the player never picked aren't 'finished' picks");
+  assert.equal(noPick.pickedGraded, 0, "games the player never picked aren't 'finished' picks");
   const picked = scoreBracket(played, { u1: "red" }, { u1: 120 });
-  assert.equal(picked.gradedGames, 1);
+  assert.equal(picked.pickedGraded, 1);
+  assert.equal(picked.gradedGames, 2, "both games were graded");
   assert.ok(picked.byGame.u1.scorePoints > 0 && picked.byGame.u1.pickPoints > 0);
 });
 
