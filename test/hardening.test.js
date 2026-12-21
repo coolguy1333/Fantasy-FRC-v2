@@ -159,9 +159,31 @@ test("a whole-document save from a player can't wipe or change picks they can't 
   assert.equal((await s.call("PUT", "/api/state", { tok: alice, body: { payload, updatedAt } })).status, 200);
   assert.equal((await getState(boss)).payload.predictionsByProfile.bob["2099test_qm4"].winner, "red", "bob's hidden pick survives");
   const second = await getState(alice);
-  second.payload.predictionsByProfile.bob["2099test_qm1"] = { winner: "blue" };
+  const bobQm1Before = second.payload.predictionsByProfile.bob["2099test_qm1"]?.winner;
+  second.payload.predictionsByProfile.bob["2099test_qm1"] = { winner: bobQm1Before === "blue" ? "red" : "blue" };
   const res = await s.call("PUT", "/api/state", { tok: alice, body: { payload: second.payload, updatedAt: second.updatedAt } });
-  assert.equal(res.status, 403, "changing someone else's visible pick is still refused");
+  // What a player sends for someone else is ignored outright (see the next test for why it isn't a 403).
+  assert.equal(res.status, 200);
+  assert.equal(res.json.updatedAt, second.updatedAt, "nothing was written");
+  assert.equal((await getState(boss)).payload.predictionsByProfile.bob["2099test_qm1"]?.winner, bobQm1Before, "someone else's visible pick is unchanged");
+});
+
+test("guessing someone's hidden pick gets the same answer whether the guess is right or wrong", async () => {
+  const hidden = (await getState(boss)).payload.predictionsByProfile.bob["2099test_qm4"];
+  assert.ok(hidden?.winner, "bob has a pick alice can't see");
+  assert.equal((await getState(alice)).payload.predictionsByProfile.bob?.["2099test_qm4"], undefined);
+  const wrong = { winner: hidden.winner === "red" ? "blue" : "red" };
+  const answers = [];
+  for (const guess of [hidden, wrong]) {
+    const viaPatch = await patch(alice, { predictionsByProfile: { deep: { bob: { set: { "2099test_qm4": guess } } } } });
+    const mine = await getState(alice);
+    mine.payload.predictionsByProfile.bob = { ...(mine.payload.predictionsByProfile.bob || {}), "2099test_qm4": guess };
+    const viaPut = await s.call("PUT", "/api/state", { tok: alice, body: { payload: mine.payload, updatedAt: mine.updatedAt } });
+    answers.push([viaPatch.status, viaPatch.json.error, viaPatch.json.detail, viaPut.status, viaPut.json.error]);
+  }
+  assert.deepEqual(answers[0], answers[1]);
+  assert.equal(answers[0][0], 403, "a patch naming another player's picks is refused whatever it says");
+  assert.deepEqual((await getState(boss)).payload.predictionsByProfile.bob["2099test_qm4"], hidden, "and bob's pick is untouched");
 });
 
 test("polls carry only small diffs, in the old format for older tabs", async () => {

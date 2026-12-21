@@ -35,7 +35,7 @@ function pickKeysByEvent(state) {
 const hasResult = (m) => (m?.alliances?.red?.score ?? -1) >= 0 && (m?.alliances?.blue?.score ?? -1) >= 0;
 
 function createVisibility({ getMatches }) {
-  // Events whose every match has a result don't change; don't ask TBA about them
+  // Events whose every match (finals included) has a result don't change; don't ask TBA about them
   // on every poll.
   const settled = new Map(); // eventKey -> { matches, at }
   const stamps = new Map(); // stamp -> Set of visible keys (recent ones)
@@ -46,7 +46,9 @@ function createVisibility({ getMatches }) {
     if (hit && Date.now() - hit.at < SETTLED_RECHECK_MS) return hit.matches;
     try {
       const matches = await getMatches(eventKey);
-      if (Array.isArray(matches) && matches.length && matches.every(hasResult)) settled.set(eventKey, { matches, at: Date.now() });
+      // "Every match has a result" is also true between the last qualification match and
+      // TBA listing the playoffs, so an event is only settled once its finals are in.
+      if (Array.isArray(matches) && matches.length && matches.every(hasResult) && matches.some((m) => m?.comp_level === "f")) settled.set(eventKey, { matches, at: Date.now() });
       return Array.isArray(matches) ? matches : null;
     } catch {
       return null; // can't tell: keep that event's picks hidden
@@ -150,20 +152,39 @@ function redactPickPatch(patch, state, viewerSub, closed, previouslyClosed) {
   return out;
 }
 
-// For whole-document writes from non-admins: their copy never had others' hidden
-// picks, so put the stored ones back before checking what they changed. Anything
-// they did send for someone else still counts (and is refused by authorize.js).
+// For writes from non-admins: nobody but a site admin can change another player's
+// picks, so whatever the client sent for other players is replaced by what is
+// stored. (Merging the two instead made a guess that matched a hidden pick
+// "change nothing" and a wrong one "forbidden", which told the guesser the pick.)
 function restoreHiddenPicks(current, incoming, sub) {
   const copy = { ...incoming };
   for (const domain of PICK_DOMAINS) {
-    const merged = { ...(incoming[domain] || {}) };
-    for (const [owner, picks] of Object.entries(current[domain] || {})) {
-      if (owner === sub) continue;
-      merged[owner] = Object.prototype.hasOwnProperty.call(merged, owner) ? { ...picks, ...merged[owner] } : picks;
-    }
+    const stored = current[domain] || {};
+    const merged = {};
+    for (const [owner, picks] of Object.entries(stored)) if (owner !== sub) merged[owner] = picks;
+    const mine = incoming[domain];
+    if (mine && typeof mine === "object" && !Array.isArray(mine) && Object.prototype.hasOwnProperty.call(mine, sub)) merged[sub] = mine[sub];
     copy[domain] = merged;
   }
   return copy;
 }
 
-module.exports = { createVisibility, redactPicks, redactPickPatch, restoreHiddenPicks, PICK_DOMAINS };
+// Does a patch from a non-admin name another player's picks at all? Refused
+// whatever the values are, so the answer never depends on what is stored.
+function patchTouchesOthersPicks(patch, sub) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
+  for (const domain of PICK_DOMAINS) {
+    const entry = patch[domain];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (Object.prototype.hasOwnProperty.call(entry, "value")) return true;
+    const named = [
+      ...(entry.set && typeof entry.set === "object" ? Object.keys(entry.set) : []),
+      ...(Array.isArray(entry.unset) ? entry.unset : []),
+      ...(entry.deep && typeof entry.deep === "object" ? Object.keys(entry.deep) : [])
+    ];
+    if (named.some((owner) => owner !== sub)) return true;
+  }
+  return false;
+}
+
+module.exports = { createVisibility, redactPicks, redactPickPatch, restoreHiddenPicks, patchTouchesOthersPicks, PICK_DOMAINS };

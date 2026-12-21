@@ -57,5 +57,23 @@ test("IPv6 visitors are limited per /64, so rotating addresses doesn't help", as
   assert.equal(rateLimitKey("203.0.113.9"), "203.0.113.9");
   const webManager = { TRUST_PROXY: "true" };
   assert.ok(limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:abcd:12::${(i + 1).toString(16)}` }))), "same /64: one visitor");
-  assert.ok(!limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:abcd:${(i + 1).toString(16)}::1` }))), "different /64s: different visitors");
+  // Code guesses (what statuses() sends) are counted per /48: one home line can have 65,536 /64s.
+  assert.ok(limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:abcd:${(i + 1).toString(16)}::1` }))), "same /48: still one visitor for code guesses");
+  assert.ok(!limited(await statuses(webManager, (i) => ({ "X-Forwarded-For": `2001:db8:${(i + 1).toString(16)}:12::1` }))), "different /48s: different visitors");
+});
+
+test("one account can't keep guessing team codes by changing address", async () => {
+  const { token } = require("./helpers/server");
+  const s = await startServer({ TRUST_CLOUDFLARE: "true" });
+  try {
+    const guesser = token("guesser");
+    const out = [];
+    for (let i = 0; i < 45; i += 1) out.push((await s.call("POST", "/api/teams/preview", { tok: guesser, headers: { "CF-Connecting-IP": `203.0.113.${i}` }, body: { code: "AAAAA" } })).status);
+    assert.ok(!out.slice(0, 40).includes(429), "the first 40 guesses in ten minutes are answered");
+    assert.ok(out.slice(40).every((status) => status === 429), "after that the account is limited, whatever address it uses");
+    assert.equal((await s.call("POST", "/api/teams/preview", { tok: token("someoneelse"), headers: { "CF-Connecting-IP": "198.51.100.9" }, body: { code: "AAAAA" } })).status, 404, "other accounts aren't affected");
+  } finally {
+    await s.stop();
+    s.cleanup();
+  }
 });

@@ -102,6 +102,14 @@ test("admin-only data is hidden from non-admins and can't be clobbered by them",
   assert.deepEqual((await getState(boss)).payload.globalAdminEmails, ["second@example.com"]);
 });
 
+test("feedback is limited in bytes, not just characters", async () => {
+  const wide = "\u0800".repeat(1500); // 3 bytes each in UTF-8
+  assert.equal((await s.call("POST", "/api/feedback", { tok: alice, body: { name: wide, contact: wide, message: wide } })).status, 200);
+  const stored = (await getState(boss)).payload.feedback.at(-1);
+  assert.ok(Buffer.byteLength(stored.message) <= 4000, `message is ${Buffer.byteLength(stored.message)} bytes`);
+  assert.ok(Buffer.byteLength(stored.name) <= 200 && Buffer.byteLength(stored.contact) <= 400);
+});
+
 test("feedback goes through its own endpoint, needs sign-in and is capped", async () => {
   assert.equal((await s.call("POST", "/api/feedback", { body: { message: "x" } })).status, 401);
   assert.equal((await s.call("POST", "/api/feedback", { tok: alice, body: { message: "  " } })).status, 400);

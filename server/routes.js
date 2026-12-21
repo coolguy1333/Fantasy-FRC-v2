@@ -7,7 +7,7 @@ const { checkAuthorization, isGlobalAdmin } = require("./state/authorize");
 const { redactForNonAdmin, redactPatchForNonAdmin, restoreAdminOnlyDomains } = require("./state/redact");
 const { applyPatch, diffState, withoutDeep } = require("./state/patch");
 const { cleanChanges, checkStateSize } = require("./state/shape");
-const { createVisibility, redactPicks, redactPickPatch, restoreHiddenPicks } = require("./state/visibility");
+const { createVisibility, redactPicks, redactPickPatch, restoreHiddenPicks, patchTouchesOthersPicks } = require("./state/visibility");
 const { applyTeamRules, generateCode, teamsCreatedBy, MAX_TEAMS_PER_USER } = require("./teams");
 const { checkPredictionLocks } = require("./state/locks");
 const { verifyGoogleIdToken, requireAuth } = require("./auth");
@@ -29,6 +29,7 @@ const adminStateJson = express.json({ limit: "8mb" });
 const playerStateJson = express.json({ limit: "256kb" });
 const stateJson = (req, res, next) => (isGlobalAdmin(peekState().state, req.authUser) ? adminStateJson : playerStateJson)(req, res, next);
 const MAX_FEEDBACK_PER_USER = 50;
+const MAX_FEEDBACK_BYTES = 2 * 1024 * 1024;
 
 router.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -201,13 +202,21 @@ router.patch("/state", limiters.write, auth, requireSameOrigin, stateJson, (req,
     const { updatedAt } = peekState();
     if (req.body?.updatedAt === updatedAt) return res.json({ ok: true, updatedAt });
   }
+  if (!isGlobalAdmin(peekState().state, req.authUser) && patchTouchesOthersPicks(patch, req.authUser.sub)) {
+    return res.status(403).json({ error: "forbidden_state_change", detail: "not_own_profile" });
+  }
   commitWrite(req, res, (stored) => applyPatch(stored, patch)).catch(next);
 });
 
 // Feedback is appended server-side (never through the generic state write) so
 // it can stay invisible to everyone but global admins.
 router.post("/feedback", limiters.write, auth, requireSameOrigin, smallJson, (req, res) => {
-  const clean = (value, max) => String(value ?? "").trim().slice(0, max);
+  // Limits are in bytes as well as characters, so multi-byte text can't make an entry several times larger.
+  const clean = (value, max) => {
+    let text = String(value ?? "").trim().slice(0, max);
+    while (Buffer.byteLength(text) > max * 2) text = text.slice(0, Math.floor(text.length * 0.9));
+    return text;
+  };
   const message = clean(req.body?.message, MAX_MESSAGE);
   if (!message) return res.status(400).json({ error: "message_required" });
 
@@ -224,6 +233,8 @@ router.post("/feedback", limiters.write, auth, requireSameOrigin, smallJson, (re
     message,
     at: Date.now()
   });
+  // Feedback must never fill the shared document so that players can't save picks.
+  if (Buffer.byteLength(JSON.stringify(feedback)) > MAX_FEEDBACK_BYTES) return res.status(503).json({ error: "feedback_full" });
   writeState(current.state, current.updatedAt);
   res.json({ ok: true });
 });
@@ -239,13 +250,13 @@ function findTeamByCode(state, raw) {
 
 // Team codes are secrets: they are never sent to people who aren't on the team,
 // and joining goes through here, where the server checks the code itself.
-router.post("/teams/preview", limiters.code, auth, requireSameOrigin, smallJson, (req, res) => {
+router.post("/teams/preview", limiters.code, auth, limiters.codeAccount, requireSameOrigin, smallJson, (req, res) => {
   const team = findTeamByCode(peekState().state, req.body?.code);
   if (!team) return res.status(404).json({ error: "invalid_code" });
   res.json({ ok: true, ...team });
 });
 
-router.post("/teams/join", limiters.code, auth, requireSameOrigin, smallJson, (req, res) => {
+router.post("/teams/join", limiters.code, auth, limiters.codeAccount, requireSameOrigin, smallJson, (req, res) => {
   const current = readState();
   const team = findTeamByCode(current.state, req.body?.code);
   if (!team) return res.status(404).json({ error: "invalid_code" });
@@ -314,7 +325,7 @@ function requireGlobalAdmin(req, res, next) {
 }
 
 // Become a global admin with the setup code from the server log (see server/setup.js).
-router.post("/admin/claim", limiters.code, auth, requireSameOrigin, smallJson, (req, res) => {
+router.post("/admin/claim", limiters.code, auth, limiters.codeAccount, requireSameOrigin, smallJson, (req, res) => {
   const current = readState();
   if (!claimAvailable(current.state)) return res.status(409).json({ error: "already_claimed" });
   if (!checkSetupCode(req.body?.code)) return res.status(403).json({ error: "invalid_code" });
