@@ -192,7 +192,7 @@ function settingsSection() {
 
   const featured = s.siteSettings?.featuredEvent || "";
   const onScreen = runtime.event.key;
-  const featuredRow = el("div", { class: "check-row" }, [
+  const featuredRow = el("div", { class: "admin-row" }, [
     el("span", { class: "grow" }, [
       el("strong", {}, "Featured event"),
       el("span", { class: "muted small block" }, featured ? `Everyone who hasn't chosen an event starts on ${featured === onScreen ? runtime.event.name : featured}.` : "None - people choose their own event."),

@@ -115,6 +115,10 @@ button { font: inherit; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Google's sign-in button and One Tap are light documents in iframes; under the page's dark
+   colour scheme the browser would paint an opaque white box behind them. */
+#googleSignInHost iframe, .google-signin-host iframe, #credential_picker_container iframe, iframe[src*="accounts.google.com"] { color-scheme: light; }
+
 /* ---------------------------------------------------------------- header */
 header { background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
 .header-inner { display: flex; align-items: center; gap: 16px; padding: 10px 16px; max-width: 1100px; margin: 0 auto; }
@@ -126,12 +130,17 @@ header { background: var(--panel); border-bottom: 1px solid var(--border); posit
 .header-right { display: flex; align-items: center; gap: 10px; }
 .header-profile { position: relative; }
 .header-profile-btn { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); border: none; font-weight: 700; cursor: pointer; }
-.header-profile-panel { position: absolute; right: 0; top: calc(100% + 8px); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 210px; box-shadow: 0 8px 24px var(--shadow); z-index: 30; }
+.header-profile-panel { position: absolute; right: 0; top: calc(100% + 8px); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 210px; width: max-content; max-width: min(320px, calc(100vw - 24px)); box-shadow: 0 8px 24px var(--shadow); z-index: 30; }
 .profile-panel-name { font-weight: 700; padding: 6px 10px 0; }
 .profile-panel-email { padding: 0 10px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; overflow-wrap: anywhere; }
 .menu-item { background: transparent; border: none; color: var(--text); text-align: left; padding: 10px; border-radius: 8px; cursor: pointer; min-height: 44px; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel); }
 .save-status { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+/* On wide screens it floats under the header's right edge, so the tabs don't jump sideways every time a pick saves. */
+@media (min-width: 721px) {
+  .header-right { position: relative; }
+  .save-status { position: absolute; right: 0; top: calc(100% + 14px); background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; box-shadow: 0 4px 12px var(--shadow); pointer-events: none; }
+}
 .save-ok { color: var(--green); }
 .save-error { color: var(--red); font-weight: 600; }
 
@@ -231,10 +240,13 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 .tag.you { margin-left: 8px; }
 
 .alliance-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.alliance-btn { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "top score" "teams teams"; align-items: center; gap: 4px 8px; text-align: left; min-height: 64px; padding: 10px 12px; border-radius: var(--radius); border: 2px solid transparent; background: var(--panel-2); color: var(--text); cursor: pointer; }
-.alliance-top { grid-area: top; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.alliance-btn { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "top score" "tags score" "teams teams"; align-items: start; align-content: space-between; gap: 4px 8px; text-align: left; min-height: 64px; padding: 10px 12px; border-radius: var(--radius); border: 2px solid transparent; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.alliance-top { grid-area: top; display: flex; align-items: center; min-height: 24px; }
+/* "Your pick" / "Won" get a line of their own, so the two sides of a match stay level
+   (name at the top, teams along the bottom) whichever side has the tags. */
+.alliance-tags { grid-area: tags; display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; }
 .alliance-name { font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
-.alliance-teams { grid-area: teams; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.alliance-teams { grid-area: teams; align-self: end; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .alliance-score { grid-area: score; font-size: 24px; line-height: 1; font-weight: 800; font-family: "Montserrat", sans-serif; }
 .alliance-red { border-color: rgba(230, 72, 60, 0.45); }
 .alliance-red .alliance-name { color: var(--red-text); }
@@ -262,7 +274,7 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 /* -------------------------------------------------------------- bracket */
 .bracket-intro { margin-bottom: 14px; font-size: 14px; }
 .bracket-round { margin-bottom: 18px; }
-.bracket-round-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.bracket-round-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
 .bracket-card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
 .bracket-game-label { font-weight: 700; }
 .bracket-status { margin-bottom: 10px; }
@@ -301,7 +313,7 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 /* ---------------------------------------------------------------- admin */
 .admin-section { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
 .admin-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.admin-row:last-child { border-bottom: none; }
+.admin-row:last-child, .admin-row:has(+ .no-match), .admin-row:has(+ .inline-form) { border-bottom: none; }
 .check { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
 .check-badge { flex: none; min-width: 44px; text-align: center; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 8px; border-radius: 999px; margin-top: 2px; }
 .check-ok .check-badge { background: var(--green-soft); color: var(--green); }
@@ -326,6 +338,9 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 .admin-nav .seg-btn { flex: none; }
 .admin-shell h2 .tag { vertical-align: middle; font-size: 11px; margin-left: 6px; }
 .team-manager h5 { margin-top: 16px; }
+.team-manager .inline-form { margin-top: 10px; }
+/* In a dialog a member's name takes the whole line, so their buttons wrap together under it. */
+.modal-card .team-manager .admin-row .grow { flex-basis: 100%; }
 .team-manager .admin-row .grow, .admin-section .admin-row .grow { flex: 1 1 220px; }
 .danger-heading { color: var(--danger-text); }
 .feedback-item.handled { opacity: 0.6; }
@@ -346,8 +361,8 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 .toast-out { opacity: 0; transform: translateY(8px); }
 
 /* --------------------------------------------------------------- footer */
-.site-footer { border-top: 1px solid var(--border); margin-top: 32px; padding: 18px 16px; }
-.site-footer-inner { max-width: 1100px; margin: 0 auto; }
+.site-footer { border-top: 1px solid var(--border); margin-top: 32px; padding: 18px 0; }
+.site-footer-inner { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
 .footer-feedback summary { cursor: pointer; font-weight: 600; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
 .footer-form { display: flex; flex-direction: column; gap: 8px; max-width: 460px; margin: 6px 0 10px; }
 .footer-textarea { min-height: 96px; resize: vertical; }
@@ -355,6 +370,9 @@ body[data-tab="adminTab"] #eventBar { display: none; }
 /* ---------------------------------------------------------- small screens */
 @media (max-width: 720px) {
   .container { padding: 12px; }
+  .site-footer-inner { padding: 0 12px; }
+  /* iOS zooms the page when a field with text under 16px is focused. */
+  .field-input, .invite-row .field-input { font-size: 16px; }
   body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .header-inner { justify-content: space-between; padding: 8px 12px; }
   /* Tabs move to a thumb-reachable bar along the bottom: every section one tap away. */

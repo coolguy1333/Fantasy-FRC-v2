@@ -107,7 +107,7 @@ function table(head, rows, renderRow) {
 function playerTable(rows, groups, { showTeam = true } = {}) {
   const seasonView = scope === "season";
   return table(
-    seasonView ? [["#", "num"], ["Player"], ["Events", "num"], ["Points", "num"]] : [["#", "num"], ["Player"], ["Points", "num"]],
+    seasonView ? [["#"], ["Player"], ["Events", "num"], ["Points", "num"]] : [["#"], ["Player"], ["Points", "num"]],
     rows,
     (row) => {
       const mine = row.id === store.profileId;
@@ -208,7 +208,7 @@ function renderStandings(host, players, preface = []) {
       ...preface,
       teams.length
         ? table(
-            [["#", "num"], ["Team"], ["Players", "num"], ["Average", "num"], ["Points", "num"]],
+            [["#"], ["Team"], ["Players", "num"], ["Average", "num"], ["Points", "num"]],
             teams,
             (row) =>
               el("tr", { class: row.id === myTeamId ? "me" : "" }, [
