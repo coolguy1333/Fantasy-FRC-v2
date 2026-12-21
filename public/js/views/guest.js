@@ -50,14 +50,23 @@ async function offer(found, count) {
     }
     return;
   }
+  // The dialog may have sat open: a pick that locked meanwhile would get the whole save refused.
+  found = eligiblePicks();
+  count = found.predictions.length + found.bracketPicks.length;
+  if (!count) return toast("Those matches have locked, so the picks couldn't be added", "error");
   const me = store.profileId;
-  await store.mutate((state) => {
+  const result = await store.mutate((state) => {
     // Guest picks may carry older fields; an account's pick is only { winner, score }.
     const clean = found.predictions.map(([key, p]) => [key, { winner: p.winner, ...(typeof p.score === "number" ? { score: p.score } : {}) }]);
     state.predictionsByProfile[me] = { ...(state.predictionsByProfile[me] || {}), ...Object.fromEntries(clean) };
     state.bracketPicksByProfile[me] = { ...(state.bracketPicksByProfile[me] || {}), ...Object.fromEntries(found.bracketPicks) };
     state.bracketScoreByProfile[me] = { ...(state.bracketScoreByProfile[me] || {}), ...Object.fromEntries(found.bracketScores) };
   });
+  // Not saved (a match just locked, or we're offline): keep the guest copy so nothing is lost.
+  if (!result?.ok) {
+    if (result?.rejected) toast("Couldn't add your guest picks - they're still saved on this device", "error");
+    return;
+  }
   removeGuestPicks({ predictions: found.predictions.map(([k]) => k), bracketPicks: found.bracketPicks.map(([k]) => k), bracketScores: found.bracketScores.map(([k]) => k) });
   toast(`Added ${count} pick${count === 1 ? "" : "s"} to your account`);
 }

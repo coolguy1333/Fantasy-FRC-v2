@@ -27,7 +27,8 @@ export function matchWinner(match) {
   const red = match?.alliances?.red?.score ?? -1;
   const blue = match?.alliances?.blue?.score ?? -1;
   if (red < 0 || blue < 0) return null; // not yet played
-  if (red === blue) return "tie";
+  // A playoff game level on points is decided by tiebreakers; TBA then names the winner.
+  if (red === blue) return match.winning_alliance === "red" || match.winning_alliance === "blue" ? match.winning_alliance : "tie";
   return red > blue ? "red" : "blue";
 }
 
@@ -187,17 +188,18 @@ export function scoreBracket(matches, picksByGame = {}, scoresByGame = {}) {
     if (!match) continue;
     const winner = matchWinner(match);
     if (!winner || winner === "tie") continue;
-    gradedGames += 1;
     let pickPoints = 0;
     let scorePoints = 0;
     const pick = picksByGame[gameId];
+    if (pick) gradedGames += 1; // "X of Y finished" counts the games this player picked
     const correct = Boolean(pick) && pick === winner;
     if (correct) {
       pickPoints = BRACKET_POINTS_BY_GAME[gameId] || 1;
       correctPicks += 1;
     }
     const scoreGuess = scoresByGame[gameId];
-    if (typeof scoreGuess === "number") scorePoints = scoreGuessPoints(scoreGuess, winnerScore(match, winner));
+    // Like match picks: a score guess only counts with a winner pick.
+    if (pick && typeof scoreGuess === "number") scorePoints = scoreGuessPoints(scoreGuess, winnerScore(match, winner));
     points += pickPoints + scorePoints;
     byGame[gameId] = { correct, picked: Boolean(pick), points: round1(pickPoints + scorePoints), pickPoints, scorePoints, streakBonus: 0 };
   }
