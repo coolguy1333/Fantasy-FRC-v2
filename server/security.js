@@ -15,6 +15,9 @@ function clientKey(req) {
   return rateLimitKey(req.ip);
 }
 
+// "a:b:c:d::/64" -> "a:b:c::/48"; IPv4 keys are left alone.
+const widen = (key) => (key.endsWith("::/64") ? `${key.slice(0, -5).split(":").slice(0, 3).join(":")}::/48` : key);
+
 function makeLimiter(max) {
   return rateLimit({ windowMs: 60 * 1000, max, standardHeaders: true, legacyHeaders: false, keyGenerator: clientKey });
 }
@@ -24,8 +27,11 @@ const limiters = {
   write: makeLimiter(80),
   auth: makeLimiter(120),
   tba: makeLimiter(180),
-  // Team codes are 5 characters; keep guessing them impractical.
-  code: makeLimiter(20)
+  // Team codes are 5 characters; keep guessing them impractical. Guesses are
+  // counted per network (IPv6 by /48, since a /64 is one of 65,536 a home line
+  // can have) and, after sign-in, per account as well.
+  code: rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: (req) => widen(clientKey(req)) }),
+  codeAccount: rateLimit({ windowMs: 10 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false, keyGenerator: (req) => `sub:${req.authUser?.sub || clientKey(req)}` })
 };
 
 function isLoopback(ip) {

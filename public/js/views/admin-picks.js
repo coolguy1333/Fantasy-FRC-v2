@@ -45,11 +45,16 @@ function openMatchPicks(match) {
               ...["red", "blue"].map((c) => el("option", { value: c, selected: store.state.bracketPicksByProfile?.[sub]?.[bracketKey(eventKey, gameId)] === c }, `Bracket: ${c === "red" ? "Red" : "Blue"}`))
             ])
           : null;
-        return { sub, winner, score, bracket, node: el("div", { class: "pick-edit-row" }, [el("strong", { class: "pick-edit-name" }, nameOf(sub)), winner, score, bracket]) };
+        // What the form showed when it opened: only rows the admin changes are written,
+        // so a pick a player changes meanwhile isn't put back.
+        const start = { winner: winner.value, score: score.value, bracket: bracket?.value ?? null };
+        return { sub, winner, score, bracket, start, node: el("div", { class: "pick-edit-row" }, [el("strong", { class: "pick-edit-name" }, nameOf(sub)), winner, score, bracket]) };
       });
 
       const save = () => {
-        const edits = rows.map((r) => ({ sub: r.sub, winner: r.winner.value, score: r.score.value === "" ? null : Math.max(0, Math.min(999, Math.round(Number(r.score.value)))), bracket: r.bracket?.value ?? null }));
+        const edits = rows
+          .filter((r) => r.winner.value !== r.start.winner || r.score.value !== r.start.score || (r.bracket?.value ?? null) !== r.start.bracket)
+          .map((r) => ({ sub: r.sub, winner: r.winner.value, score: r.score.value === "" ? null : Math.max(0, Math.min(999, Math.round(Number(r.score.value)))), bracket: r.bracket?.value ?? null }));
         change((state) => {
           for (const e of edits) {
             const mine = { ...(state.predictionsByProfile[e.sub] || {}) };
@@ -76,7 +81,11 @@ function openMatchPicks(match) {
         if (!(await confirmDialog(`Clear every pick for ${matchLabel(match)}? Use this after a match is replayed or voided.`, { title: "Clear picks", confirmLabel: "Clear picks", danger: true }))) return;
         change((state) => {
           for (const sub of Object.keys(state.predictionsByProfile)) delete state.predictionsByProfile[sub]?.[match.key];
-          if (gameId) for (const sub of Object.keys(state.bracketPicksByProfile)) delete state.bracketPicksByProfile[sub]?.[bracketKey(eventKey, gameId)];
+          if (gameId) {
+            for (const sub of Object.keys(state.bracketPicksByProfile)) delete state.bracketPicksByProfile[sub]?.[bracketKey(eventKey, gameId)];
+            // The game's score guesses too, or they'd still earn points.
+            for (const sub of Object.keys(state.bracketScoreByProfile || {})) delete state.bracketScoreByProfile[sub]?.[bracketKey(eventKey, gameId)];
+          }
         }, "Picks cleared");
         close();
       };

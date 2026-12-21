@@ -20,7 +20,8 @@ export function allianceButton({ color, teams, score = null, picked = false, won
       onclick: onPick
     },
     [
-      el("span", { class: "alliance-top" }, [el("span", { class: "alliance-name" }, cap(color)), ...tags]),
+      el("span", { class: "alliance-top" }, [el("span", { class: "alliance-name" }, cap(color))]),
+      tags.length ? el("span", { class: "alliance-tags" }, tags) : null,
       el("span", { class: "alliance-teams" }, teams.length ? teams.join(" · ") : "TBD"),
       score !== null ? el("span", { class: "alliance-score" }, String(score)) : null
     ]

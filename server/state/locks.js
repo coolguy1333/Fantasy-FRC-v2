@@ -48,8 +48,12 @@ function changedKeys(prev, next) {
 function winningAlliance(match) {
   const red = match?.alliances?.red?.score ?? -1;
   const blue = match?.alliances?.blue?.score ?? -1;
-  if (red < 0 || blue < 0 || red === blue) return null;
-  const color = red > blue ? "red" : "blue";
+  if (red < 0 || blue < 0) return null;
+  // Level on points: decided by tiebreakers, and TBA names the winner. Keep in
+  // sync with matchWinner in public/js/scoring.js.
+  const tiebreak = match.winning_alliance === "red" || match.winning_alliance === "blue" ? match.winning_alliance : null;
+  if (red === blue && !tiebreak) return null;
+  const color = red === blue ? tiebreak : red > blue ? "red" : "blue";
   const teams = [...(match.alliances[color].team_keys || [])].sort();
   return teams.length ? teams.join(",") : color;
 }

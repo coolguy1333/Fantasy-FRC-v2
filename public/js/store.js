@@ -324,14 +324,17 @@ class Store {
         this.updatedAt = result.updatedAt;
         this.pending.splice(0, sent);
         this.dirty = this.pending.length > 0;
-        this.syncError = null;
-        this.syncErrorCode = null;
+        // A "that pick locked" notice stays up for its own few seconds.
+        if (this.syncError !== "rejected") {
+          this.syncError = null;
+          this.syncErrorCode = null;
+        }
         this._clearRetry();
         this.emit();
         if (!this.dirty) return { ok: true };
         // More changes arrived while this save was in flight: send them too.
       } catch (err) {
-        if (err?.status !== 409) return this._onSaveError(err);
+        if (err?.status !== 409) return this._onSaveError(err, sent);
         conflicts += 1;
         try {
           await this._rebase();
@@ -362,10 +365,12 @@ class Store {
     this.emit();
   }
 
-  async _onSaveError(err) {
+  async _onSaveError(err, sent = this.pending.length) {
     if (isRejection(err)) {
       // The server refuses this change outright (e.g. the match locked while it
       // was queued). Drop it and show the real state instead of retrying forever.
+      // Changes queued behind it were never sent: keep those and send them next.
+      const unsent = this.pending.slice(sent);
       this.pending = [];
       this.dirty = false;
       this._clearRetry();
@@ -383,6 +388,24 @@ class Store {
         await this.loadRemote({ force: true });
       } catch {
         this.emit();
+      }
+      // Anything made while reloading is already applied and queued; the unsent ones go in front.
+      if (unsent.length || this.pending.length) {
+        const later = this.pending;
+        this.state = structuredClone(this.serverState);
+        this.pending = [...unsent, ...later];
+        for (const mutator of this.pending) {
+          try {
+            mutator(this.state);
+          } catch (applyErr) {
+            console.warn("Could not re-apply a pending change:", applyErr);
+          }
+        }
+        this.dirty = true;
+        this.emit();
+        setTimeout(() => {
+          if (this.user && this.dirty) this._persistRemote();
+        }, 0);
       }
       return { ok: false, rejected: true, error: err };
     }
